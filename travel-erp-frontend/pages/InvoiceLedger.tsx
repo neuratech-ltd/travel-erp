@@ -20,6 +20,7 @@ export default function InvoiceLedger() {
   const [paymentError, setPaymentError] = useState('')
   const [isSavingPayment, setIsSavingPayment] = useState(false)
   const [pdfInvoice, setPdfInvoice] = useState<Invoice | null>(null)
+  const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null)
 
   const loadInvoices = async () => {
     try {
@@ -65,6 +66,28 @@ export default function InvoiceLedger() {
     }
   }
 
+  const deleteInvoice = async (invoice: Invoice) => {
+    if (!confirm(
+      `Are you sure you want to delete ${invoice.type === 'REFUND' ? 'refund' : 'invoice'} ${invoice.invoiceNo}? This is non-reversible and will adjust the reports.`,
+    )) {
+      return
+    }
+
+    setDeletingInvoiceId(invoice.id)
+    try {
+      const response = await api.delete(`/invoices/${invoice.id}`)
+      const result = response.data as { message?: string }
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(result.message || 'Unable to delete invoice')
+      }
+      await loadInvoices()
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Unable to delete invoice')
+    } finally {
+      setDeletingInvoiceId(null)
+    }
+  }
+
   useEffect(() => {
     loadInvoices()
   }, [])
@@ -83,6 +106,8 @@ export default function InvoiceLedger() {
         return 'bg-amber-50 text-amber-600 border border-amber-100'
       case 'VISA':
         return 'bg-pink-50 text-pink-600 border border-pink-100'
+      case 'REFUND':
+        return 'bg-rose-50 text-rose-700 border border-rose-100'
       default:
         return 'bg-slate-50 text-slate-600'
     }
@@ -103,10 +128,19 @@ export default function InvoiceLedger() {
 
   // Ledger-wide quick stats — sum totalClientPrice / totalProfit across all loaded invoices
   const ledgerTotals = fetchInvoices.reduce(
-    (acc, inv) => ({
-      sales: acc.sales + (inv.totalClientPrice ?? inv.billing?.netTotal ?? 0),
-      profit: acc.profit + (inv.totalProfit ?? inv.billing?.totalProfit ?? 0),
-    }),
+    (acc, inv) => {
+      if (inv.type === 'REFUND') {
+        const refundAmount = inv.totalClientPrice ?? inv.billing?.netTotal ?? 0
+        return {
+          sales: acc.sales - refundAmount,
+          profit: acc.profit - refundAmount,
+        }
+      }
+      return {
+        sales: acc.sales + (inv.totalClientPrice ?? inv.billing?.netTotal ?? 0),
+        profit: acc.profit + (inv.totalProfit ?? inv.billing?.totalProfit ?? 0),
+      }
+    },
     { sales: 0, profit: 0 },
   )
 
@@ -162,6 +196,7 @@ export default function InvoiceLedger() {
               <option value="TOUR_PACKAGE">Tour Package</option>
               <option value="HOTEL">Hotel</option>
               <option value="VISA">Visa</option>
+              <option value="REFUND">Refund</option>
             </select>
           </div>
 
@@ -213,6 +248,7 @@ export default function InvoiceLedger() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-2xs text-slate-700">
               {fetchInvoices.map((inv: Invoice) => {
+                const isRefund = inv.type === 'REFUND'
                 const revenue = inv.totalClientPrice ?? inv.billing?.netTotal ?? 0
                 const profitVal = inv.totalProfit ?? inv.billing?.totalProfit ?? 0
                 const paidAmount = inv.payments?.reduce((sum, payment) => sum + payment.amount, 0) || 0
@@ -266,10 +302,12 @@ export default function InvoiceLedger() {
                         {displayRoute}
                       </td>
 
-                      <td className="py-3.5 px-4 text-right font-bold text-slate-800">৳{revenue.toLocaleString()}</td>
+                      <td className={`py-3.5 px-4 text-right font-bold ${isRefund ? 'text-rose-600' : 'text-slate-800'}`}>
+                        {isRefund ? '-' : ''}৳{revenue.toLocaleString()}
+                      </td>
 
-                      <td className="py-3.5 px-4 text-right text-emerald-600 font-bold">
-                        ৳{profitVal.toLocaleString()}
+                      <td className={`py-3.5 px-4 text-right font-bold ${isRefund ? 'text-rose-600' : 'text-emerald-600'}`}>
+                        {isRefund ? '-' : ''}৳{profitVal.toLocaleString()}
                       </td>
 
                       <td className="py-3.5 px-4 text-center relative">
@@ -300,16 +338,10 @@ export default function InvoiceLedger() {
                             <DollarSign className="h-4 w-4" />
                           </button>
                           <button
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  `Are you sure you want to delete invoice ${inv.invoiceNo}? This is non-reversible and will adjust the reports.`,
-                                )
-                              ) {
-                              }
-                            }}
+                            onClick={() => deleteInvoice(inv)}
+                            disabled={deletingInvoiceId === inv.id}
                             className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title="Delete Voucher"
+                            title={deletingInvoiceId === inv.id ? 'Deleting...' : 'Delete Voucher'}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

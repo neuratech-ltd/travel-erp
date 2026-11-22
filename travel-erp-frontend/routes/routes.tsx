@@ -19,6 +19,7 @@ const ReissueInvoice = lazy(() => import('../pages/ReissueInvoice'))
 const SalesReport = lazy(() => import('../pages/SalesReport'))
 const TourPackageInvoice = lazy(() => import('../pages/TourPackageInvoice'))
 const Login = lazy(() => import('../pages/Login'))
+const Refunds = lazy(() => import('../pages/Refunds'))
 
 export const routes: RouteObject[] = [
   {
@@ -81,6 +82,10 @@ export const routes: RouteObject[] = [
       {
         path: paths.tourPackageInvoice,
         element: <TourPackageInvoice />,
+      },
+      {
+        path: paths.refunds,
+        element: <Refunds />,
       },
     ],
   },

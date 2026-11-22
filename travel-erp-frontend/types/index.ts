@@ -1,4 +1,11 @@
-export type InvoiceType = 'AIR_TICKET' | 'NON_COMMISSION' | 'REISSUE' | 'TOUR_PACKAGE' | 'HOTEL' | 'VISA'
+export type InvoiceType =
+  | 'AIR_TICKET'
+  | 'NON_COMMISSION'
+  | 'REISSUE'
+  | 'TOUR_PACKAGE'
+  | 'HOTEL'
+  | 'VISA'
+  | 'REFUND'
 
 export type InvoiceStatus = 'PAID' | 'UNPAID' | 'PARTIAL'
 
@@ -114,6 +121,22 @@ export interface Invoice {
   billing?: Billing
 
   payments?: Payment[]
+  refunds?: Refund[]
+}
+
+export interface Refund {
+  id: string
+  refundNo: string
+  amount: number
+  method: 'CASH' | 'BANK'
+  bankChannel?: string
+  refundDate: string
+  reason?: string
+  remarks?: string
+  invoiceId: string
+  paymentId?: string
+  invoice?: Invoice
+  payment?: Payment
 }
 
 export interface PassportInfo {

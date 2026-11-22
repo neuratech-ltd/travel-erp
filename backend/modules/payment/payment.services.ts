@@ -75,11 +75,16 @@ const createPayment = async (
 
     const invoice = await prisma.invoice.findUnique({
       where: { id: invoiceId },
-      include: { payments: true },
+      include: { payments: true, refunds: true },
     });
     if (!invoice) throw new Error("Invoice not found");
 
-    const total = getInvoiceTotal(invoice);
+    const originalTotal = getInvoiceTotal(invoice);
+    const refunded = invoice.refunds.reduce(
+      (sum, refund) => sum + refund.amount,
+      0,
+    );
+    const total = Math.max(originalTotal - refunded, 0);
     const received = invoice.payments.reduce(
       (sum, payment) => sum + payment.amount,
       0,

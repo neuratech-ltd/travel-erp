@@ -9,5 +9,6 @@ router.post('/non-commission', invoiceController.createNonCommissionInvoiceContr
 router.post('/reissue', invoiceController.createReissueInvoiceController)
 router.post('/tour-package', invoiceController.createTourPackageInvoiceController)
 router.get('/', invoiceController.getAllInvoicesController)
+router.delete('/:id', invoiceController.deleteInvoiceController)
 
 export default router

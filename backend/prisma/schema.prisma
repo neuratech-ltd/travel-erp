@@ -24,6 +24,7 @@ enum InvoiceType {
   TOUR_PACKAGE
   HOTEL
   VISA
+  REFUND
 }
 
 model Counter {
@@ -295,6 +296,7 @@ model Invoice {
   hotelServices      HotelService[]
 
   payments Payment[]
+  refunds  Refund[]
   agent    Agent?    @relation(fields: [agentId], references: [id])
   agentId  String?   @db.ObjectId
 
@@ -325,9 +327,32 @@ model Payment {
 
   invoiceId String  @db.ObjectId
   invoice   Invoice @relation(fields: [invoiceId], references: [id])
+  refunds   Refund[]
 
   @@index([invoiceId])
   @@index([receivedDate])
+}
+
+model Refund {
+  id           String        @id @default(auto()) @map("_id") @db.ObjectId
+  refundNo     String        @unique
+  amount       Float
+  method       PaymentMethod
+  bankChannel  String?
+  refundDate   DateTime
+  reason       String?
+  remarks      String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  invoiceId String  @db.ObjectId
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+  paymentId String? @db.ObjectId
+  payment   Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([invoiceId])
+  @@index([paymentId])
+  @@index([refundDate])
 }
 
 /**

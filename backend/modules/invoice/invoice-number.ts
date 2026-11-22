@@ -8,6 +8,7 @@ const typePrefix: Record<InvoiceType, string> = {
   TOUR_PACKAGE: "TP",
   HOTEL: "HT",
   VISA: "VS",
+  REFUND: "RF",
 };
 
 export async function generateInvoiceNo(type: InvoiceType): Promise<string> {

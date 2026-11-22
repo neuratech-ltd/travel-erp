@@ -17,4 +17,5 @@ export const paths = {
   reissueInvoice: `${rootPath.root}reissue-invoice`,
   salesReport: `${rootPath.root}sales-report`,
   tourPackageInvoice: `${rootPath.root}tour-package-invoice`,
+  refunds: `${rootPath.root}refunds`,
 }

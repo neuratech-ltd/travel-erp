@@ -10,6 +10,7 @@ import {
   Database,
   Sparkles,
   User,
+  Undo2,
 } from 'lucide-react'
 import { paths } from './paths'
 
@@ -35,6 +36,7 @@ export const siteMap = [
   },
   { id: 'hotel-visa', label: 'Hotel & Visa', icon: Hotel, section: 'Packages', path: paths.hotelVisaInvoice },
   { id: 'ledger', label: 'Invoice Ledger', icon: FileText, section: 'Financials', path: paths.invoiceLedger },
+  { id: 'refunds', label: 'Refunds', icon: Undo2, section: 'Invoicing', path: paths.refunds },
   { id: 'iur-imports', label: 'IUR Imports', icon: Database, section: 'Core', path: paths.iurImports },
   {
     id: 'sales-report',

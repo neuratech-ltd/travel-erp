@@ -6,6 +6,7 @@ import {
   createReissueInvoice,
   createTourPackageInvoice,
   getAllInvoices,
+  deleteInvoice,
 } from './invoice.services.js'
 
 const sendCreateResponse = async (res: Response, handler: () => Promise<any>) => {
@@ -49,5 +50,17 @@ export const getAllInvoicesController = async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error fetching invoices:', error)
     return res.status(500).json({ success: false, message: 'Failed to fetch invoices' })
+  }
+}
+
+export const deleteInvoiceController = async (req: Request, res: Response) => {
+  try {
+    const deleted = await deleteInvoice(req.params.id)
+    return res.status(200).json({ success: true, data: deleted })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to delete invoice'
+    const statusCode = message.toLowerCase().includes('not found') ? 404 : 500
+    console.error('Error deleting invoice:', error)
+    return res.status(statusCode).json({ success: false, message })
   }
 }

@@ -780,15 +780,84 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
 // READ
 // ---------------------------------------------------------------
 export const getAllInvoices = async () => {
-  return prisma.invoice.findMany({
+  const invoices = await prisma.invoice.findMany({
     include: {
       client: true,
       reference: true,
       vendor: true,
       payments: true,
+      refunds: true,
     },
     orderBy: {
       createdAt: "desc",
     },
   });
+
+  const ledgerEntries = invoices.flatMap((invoice) => {
+    if (!invoice.refunds.length) return [invoice];
+
+    const refundedAmount = invoice.refunds.reduce(
+      (sum, refund) => sum + refund.amount,
+      0,
+    );
+    const originalAmount =
+      invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0;
+    const adjustedInvoice = {
+      ...invoice,
+      totalClientPrice: Math.max(originalAmount - refundedAmount, 0),
+      totalProfit: Math.max((invoice.totalProfit ?? 0) - refundedAmount, 0),
+    };
+
+    const refundEntries = invoice.refunds.map((refund) => ({
+      id: refund.id,
+      invoiceNo: refund.refundNo,
+      status: "PAID",
+      type: "REFUND",
+      issueDate: refund.refundDate,
+      createdAt: refund.createdAt,
+      updatedAt: refund.updatedAt,
+      clientId: invoice.clientId,
+      client: invoice.client,
+      referenceId: invoice.referenceId,
+      reference: invoice.reference,
+      vendorId: invoice.vendorId,
+      vendor: invoice.vendor,
+      totalClientPrice: refund.amount,
+      totalProfit: refund.amount,
+      payments: [],
+      refunds: [refund],
+      passengers: [],
+      billing: null,
+    }));
+
+    return [adjustedInvoice, ...refundEntries];
+  });
+
+  return ledgerEntries;
+};
+
+export const deleteInvoice = async (id: string) => {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id },
+  });
+
+  if (invoice) {
+    await prisma.$transaction([
+      prisma.refund.deleteMany({ where: { invoiceId: id } }),
+      prisma.payment.deleteMany({ where: { invoiceId: id } }),
+      prisma.invoice.delete({ where: { id } }),
+    ]);
+    return { deletedType: "invoice", id };
+  }
+
+  const refund = await prisma.refund.findUnique({
+    where: { id },
+  });
+
+  if (refund) {
+    await prisma.refund.delete({ where: { id } });
+    return { deletedType: "refund", id };
+  }
+
+  throw new Error("Invoice or refund not found");
 };

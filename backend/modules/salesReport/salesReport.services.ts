@@ -75,6 +75,7 @@ const getAllReports = async () => {
       include: {
         reference: true,
         payments: true,
+        refunds: true,
       },
       orderBy: {
         issueDate: "desc",
@@ -82,7 +83,12 @@ const getAllReports = async () => {
     });
 
     const rows: GeneratedSalesReportRow[] = invoices.map((invoice) => {
-      const clientPrice = toMoney(invoice.totalClientPrice);
+      const refundedAmount = toMoney(
+        invoice.refunds.reduce((sum, refund) => sum + refund.amount, 0),
+      );
+      const clientPrice = toMoney(
+        Math.max(invoice.totalClientPrice - refundedAmount, 0),
+      );
 
       const ticketReissue =
         invoice.type === InvoiceType.REISSUE ? clientPrice : 0;
@@ -140,7 +146,10 @@ const getAllReports = async () => {
       );
 
       const totalReceived = toMoney(cash + bankBrac + bankPubali + bankDbbl);
-      const dueAmount = toMoney(totalSales - totalReceived);
+      const netReceived = toMoney(
+        Math.max(totalReceived - refundedAmount, 0),
+      );
+      const dueAmount = toMoney(totalSales - netReceived);
 
       const latestPayment = [...invoice.payments].sort(
         (a, b) =>
