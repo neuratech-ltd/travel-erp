@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { HeartPulse, User, Plane, Hotel, Ship, ShieldCheck, Save } from 'lucide-react'
+import { User, Plane, Hotel, Ship, ShieldCheck, Save } from 'lucide-react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
 import SuccessPopup from '../common/SuccessPopup'
 import { api } from '../../lib/api'
@@ -8,8 +8,8 @@ interface TourPackageFormProps {
   loading: boolean
   employeesList: { id: number; name: string }[]
   clientsList: { id: number; name: string }[]
-  subFormTab: 'passport' | 'ticket' | 'accommodation' | 'visa' | 'medical' | 'billing'
-  setSubFormTab: (tab: 'passport' | 'ticket' | 'accommodation' | 'visa' | 'medical' | 'billing') => void
+  subFormTab: 'passport' | 'ticket' | 'accommodation' | 'visa' | 'billing'
+  setSubFormTab: (tab: 'passport' | 'ticket' | 'accommodation' | 'visa' | 'billing') => void
   invoiceNo?: string
   salesDate?: string
   dueDate?: string
@@ -40,14 +40,6 @@ interface TourPackageFormProps {
   visaNo?: string
   visaSalePrice?: number
   visaCostPrice?: number
-  hospitalName?: string
-  doctorName?: string
-  appointmentDate?: string
-  treatmentCategory?: string
-  companionName?: string
-  ambulanceRequired?: boolean
-  hospitalSalePrice?: number
-  hospitalCostPrice?: number
   billingPaxQty?: number
   discountGiven?: number
   extraCharges?: number
@@ -62,8 +54,6 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
   const [hotelCostPrice, setHotelCostPrice] = useState(0)
   const [visaSalePrice, setVisaSalePrice] = useState(0)
   const [visaCostPrice, setVisaCostPrice] = useState(0)
-  const [medicalSalePrice, setMedicalSalePrice] = useState(0)
-  const [medicalCostPrice, setMedicalCostPrice] = useState(0)
   const [billingQty, setBillingQty] = useState(1)
   const [discount, setDiscount] = useState(0)
   const [extraFee, setExtraFee] = useState(0)
@@ -85,15 +75,13 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
     [hotelCostPrice, hotelNights, hotelSalePrice],
   )
   const visaProfit = useMemo(() => visaSalePrice - visaCostPrice, [visaCostPrice, visaSalePrice])
-  const medicalProfit = useMemo(() => medicalSalePrice - medicalCostPrice, [medicalCostPrice, medicalSalePrice])
-
   const packageRevenue = useMemo(
-    () => ticketSalePrice + hotelSalePrice * Math.max(1, hotelNights) + visaSalePrice + medicalSalePrice,
-    [hotelNights, hotelSalePrice, medicalSalePrice, ticketSalePrice, visaSalePrice],
+    () => ticketSalePrice + hotelSalePrice * Math.max(1, hotelNights) + visaSalePrice,
+    [hotelNights, hotelSalePrice, ticketSalePrice, visaSalePrice],
   )
   const packageCost = useMemo(
-    () => ticketCostPrice + hotelCostPrice * Math.max(1, hotelNights) + visaCostPrice + medicalCostPrice,
-    [hotelCostPrice, hotelNights, medicalCostPrice, ticketCostPrice, visaCostPrice],
+    () => ticketCostPrice + hotelCostPrice * Math.max(1, hotelNights) + visaCostPrice,
+    [hotelCostPrice, hotelNights, ticketCostPrice, visaCostPrice],
   )
   const billingSubtotal = useMemo(() => packageRevenue * Math.max(1, billingQty), [billingQty, packageRevenue])
   const billingTotalCost = useMemo(() => packageCost * Math.max(1, billingQty), [billingQty, packageCost])
@@ -173,17 +161,6 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
         costPrice: visaCostPrice,
       },
 
-      medicalInfo: {
-        hospitalName: toStringValue(formData.get('hospitalName')),
-        doctorName: toStringValue(formData.get('doctorName')),
-        appointmentDate: toStringValue(formData.get('appointmentDate')),
-        treatmentCategory: toStringValue(formData.get('treatmentCategory')),
-        companionName: toStringValue(formData.get('companionName')),
-        ambulanceRequired: formData.get('ambulanceRequired') === 'on',
-        salePrice: medicalSalePrice,
-        costPrice: medicalCostPrice,
-      },
-
       billing: {
         unitPrice: billingQty ? billingSubtotal / billingQty : billingSubtotal,
         costPrice: billingQty ? billingTotalCost / billingQty : billingTotalCost,
@@ -212,8 +189,6 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
       setHotelCostPrice(0)
       setVisaSalePrice(0)
       setVisaCostPrice(0)
-      setMedicalSalePrice(0)
-      setMedicalCostPrice(0)
       setBillingQty(1)
       setDiscount(0)
       setExtraFee(0)
@@ -331,13 +306,6 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
           className={`px-4 py-2 font-bold cursor-pointer border-b-2 ${subFormTab === 'visa' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
         >
           Visa Services
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubFormTab('medical')}
-          className={`px-4 py-2 font-bold cursor-pointer border-b-2 ${subFormTab === 'medical' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-800'} flex items-center gap-1`}
-        >
-          <HeartPulse className="h-3.5 w-3.5" /> Medical Care & Tourism
         </button>
         <button
           type="button"
@@ -641,114 +609,6 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
                 type="number"
                 name="visaCostPrice"
                 onChange={(e) => setVisaCostPrice(Number(e.target.value) || 0)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className={`${subFormTab === 'medical' ? 'block' : 'hidden'} space-y-4 text-xs animate-fade-in`}>
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="font-bold text-slate-700 flex items-center gap-1.5">
-              <HeartPulse className="h-4 w-4 text-emerald-500" /> Medical Tourism & Partner Hospital Coordination
-            </h3>
-            <span className="text-3xs font-semibold bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded-full uppercase">
-              Welcare Trip Exclusive
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Hospital Partner</label>
-              <select
-                name="hospitalName"
-                // value={hospitalName}
-                // onChange={(e) => setHospitalName(e.target.value)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none bg-slate-50 focus:bg-white text-slate-800 font-medium"
-              >
-                <option value="">-- Select Partner Hospital --</option>
-                <option value="Mount Elizabeth Hospital (Singapore)">Mount Elizabeth Hospital (Singapore)</option>
-                <option value="Bumrungrad International Hospital (Thailand)">
-                  Bumrungrad International Hospital (Thailand)
-                </option>
-                <option value="Bangkok Hospital (Thailand)">Bangkok Hospital (Thailand)</option>
-                <option value="Apollo Hospitals (India)">Apollo Hospitals (India)</option>
-                <option value="Fortis Healthcare (India)">Fortis Healthcare (India)</option>
-                <option value="Gleneagles Hospital (Malaysia)">Gleneagles Hospital (Malaysia)</option>
-                <option value="Raffles Hospital (Singapore)">Raffles Hospital (Singapore)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Doctor Name</label>
-              <input
-                type="text"
-                placeholder="e.g. Dr. Tan Seng Kiat"
-                name="doctorName"
-                // value={doctorName}
-                // onChange={(e) => setDoctorName(e.target.value)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Appointment Date & Time</label>
-              <input
-                type="datetime-local"
-                name="appointmentDate"
-                // value={appointmentDate}
-                // onChange={(e) => setAppointmentDate(e.target.value)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Treatment / Dept Category</label>
-              <input
-                type="text"
-                placeholder="e.g. Cardiology, Oncology"
-                name="treatmentCategory"
-                // value={treatmentCategory}
-                // onChange={(e) => setTreatmentCategory(e.target.value)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Companion / Medical Attendant</label>
-              <input
-                type="text"
-                placeholder="Companion full name"
-                name="companionName"
-                // value={companionName}
-                // onChange={(e) => setCompanionName(e.target.value)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none"
-              />
-            </div>
-            <div className="flex items-center gap-2 pt-6">
-              <input
-                type="checkbox"
-                id="ambulance"
-                name="ambulanceRequired"
-                // checked={ambulanceRequired}
-                // onChange={(e) => setAmbulanceRequired(e.target.checked)}
-                className="h-4 w-4 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500"
-              />
-              <label htmlFor="ambulance" className="text-slate-600 font-bold select-none">
-                Ambulance / Wheelchair Required
-              </label>
-            </div>
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Hospital Services Sale Price</label>
-              <input
-                type="number"
-                name="hospitalSalePrice"
-                onChange={(e) => setMedicalSalePrice(Number(e.target.value) || 0)}
-                className="w-full border border-slate-200 rounded-lg p-2 outline-none font-bold text-emerald-600"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 font-bold mb-1">Hospital Services Cost (Buy)</label>
-              <input
-                type="number"
-                name="hospitalCostPrice"
-                onChange={(e) => setMedicalCostPrice(Number(e.target.value) || 0)}
                 className="w-full border border-slate-200 rounded-lg p-2 outline-none"
               />
             </div>

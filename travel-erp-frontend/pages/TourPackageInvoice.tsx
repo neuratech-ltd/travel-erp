@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 
 export default function TourPackageInvoice() {
   const [subFormTab, setSubFormTab] = useState<
-    'passport' | 'ticket' | 'accommodation' | 'visa' | 'medical' | 'billing'
+    'passport' | 'ticket' | 'accommodation' | 'visa' | 'billing'
   >('passport')
   const [employeesList, setEmployeesList] = useState<any[]>([])
   const [clientsList, setClientsList] = useState<any[]>([])
@@ -76,12 +76,11 @@ export default function TourPackageInvoice() {
   //     ticketInfo: { ticketNo: tktNo, pnr: tktPnr, route: tktRoute, journeyDate: tktJourneyDate, returnDate: tktReturnDate, airline: tktAirline, salePrice: tktSalePrice, costPrice: tktCostPrice, profit: flightProfit, vendor: tktVendor },
   //     accommodation: { hotelName, hotelLocation, roomType, checkIn, checkOut, nights, salePrice: hotelSalePrice, costPrice: hotelCostPrice, profit: hotelProfit, vendor: hotelVendor },
   //     visaInfo: { visaCategory, country: visaCountry, visaType, visaNo, salePrice: visaSalePrice, costPrice: visaCostPrice, profit: visaProfit },
-  //     medicalInfo: { hospitalName, doctorName, appointmentDate, treatmentCategory, companionName, ambulanceRequired, treatmentCost: medicalCostPrice, salePrice: medicalSalePrice, costPrice: medicalCostPrice, profit: medicalProfit },
   //     billing: { unitPrice: subTotal / billingQty, costPrice: totalCost / billingQty, billingQty, discount, extraFee, totalCost, totalProfit, subTotal, netTotal, agentCommission },
   //     profit: totalProfit,
   //     clientPrice: netTotal,
   //     purchasePrice: totalCost,
-  //     route: tktRoute || 'Packaged Medical Tour',
+  //     route: tktRoute || 'Packaged Tour',
   //     paxName: paxName || 'Haji Mohammad Selim'
   //   });
 

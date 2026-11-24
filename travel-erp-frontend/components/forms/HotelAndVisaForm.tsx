@@ -62,7 +62,8 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
   }
 
   const createInvoice = async (invoiceData: Record<string, unknown>) => {
-    const { data } = await api.post('/invoices/hotel-visa', invoiceData)
+    const endpoint = bookingType === 'Hotel' ? '/invoices/hotel' : '/invoices/visa'
+    const { data } = await api.post(endpoint, invoiceData)
 
     if (!data.success) {
       throw new Error(data.message || 'Failed to create invoice')

@@ -116,8 +116,6 @@ export interface Invoice {
 
   visaInfo?: VisaInfo
 
-  medicalInfo?: MedicalInfo
-
   billing?: Billing
 
   payments?: Payment[]
@@ -232,28 +230,6 @@ export interface VisaInfo {
   visaDeliveryDate?: string
 
   visaNo?: string
-
-  salePrice?: number
-
-  costPrice?: number
-
-  profit?: number
-}
-
-export interface MedicalInfo {
-  hospitalName?: string
-
-  doctorName?: string
-
-  appointmentDate?: string
-
-  treatmentCategory?: string
-
-  companionName?: string
-
-  ambulanceRequired?: boolean
-
-  treatmentCost?: number
 
   salePrice?: number
 

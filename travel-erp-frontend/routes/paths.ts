@@ -11,6 +11,8 @@ export const paths = {
   employees: `${rootPath.root}employees`,
   clients: `${rootPath.root}clients`,
   hotelVisaInvoice: `${rootPath.root}hotel-visa-invoice`,
+  hotelInvoice: `${rootPath.root}hotel-invoice`,
+  visaInvoice: `${rootPath.root}visa-invoice`,
   invoiceLedger: `${rootPath.root}invoice-ledger`,
   iurImports: `${rootPath.root}iur-imports`,
   nonCommissionInvoice: `${rootPath.root}non-commission-invoice`,

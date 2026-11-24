@@ -66,11 +66,11 @@ export default function Sidebar() {
                       <>
                         <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
                         <span className="truncate">{item.label}</span>
-                        {item.id === 'tour-package' && (
+                        {/* {item.id === 'tour-package' && (
                           <span className="ml-auto text-4xs font-bold bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">
                             MED
                           </span>
-                        )}
+                        )} */}
                         {item.id === 'ai-consultant' && (
                           <span className="ml-auto text-4xs font-bold bg-gradient-to-r from-teal-400 to-emerald-500 text-slate-950 px-1.5 py-0.5 rounded-full animate-pulse">
                             GENAI

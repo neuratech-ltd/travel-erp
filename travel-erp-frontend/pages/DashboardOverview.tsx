@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, Award, Clock, HeartPulse, TrendingUp, UserCheck } from 'lucide-react'
+import { Activity, Award, Clock, TrendingUp, UserCheck } from 'lucide-react'
 import { Invoice } from '../types'
 import ReportCard from '../components/dashboard/ReportCard'
 import RhcMeter from '../components/dashboard/RhcMeter'
@@ -228,15 +228,6 @@ export default function DashboardOverview() {
     return Array.from(grouped, ([name, values]) => ({ name, ...values })).sort((a, b) => b.cost - a.cost)
   }, [invoices])
 
-  const medicalSummary = useMemo(() => {
-    const medicalInvoices = invoices.filter((invoice) => invoice.type === 'VISA' || invoice.medicalInfo)
-    return {
-      count: medicalInvoices.length,
-      sales: medicalInvoices.reduce((sum, invoice) => sum + invoiceSale(invoice), 0),
-      profit: medicalInvoices.reduce((sum, invoice) => sum + invoiceProfit(invoice), 0),
-    }
-  }, [invoices])
-
   const unpaidIssues = rows
     .filter((row) => row.dueAmount > 0 && row.ticketType !== 'Reissue')
     .reduce((sum, row) => sum + row.dueAmount, 0)
@@ -304,17 +295,6 @@ export default function DashboardOverview() {
             .map((vendor) => [vendor.name, vendor.iataCode ?? '-', formatMoney(vendor.cost)])}
         />
       </div>
-
-      <section className="bg-white p-6 rounded-2xl border border-slate-200/60">
-        <h2 className="font-bold text-slate-800 text-sm uppercase flex items-center gap-2 mb-4">
-          <HeartPulse className="h-4 w-4 text-emerald-500" /> Medical Summary
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Summary label="Cases" value={medicalSummary.count} currency={false} />
-          <Summary label="Sales" value={medicalSummary.sales} />
-          <Summary label="Profit" value={medicalSummary.profit} />
-        </div>
-      </section>
     </div>
   )
 }

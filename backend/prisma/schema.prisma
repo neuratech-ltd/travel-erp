@@ -3,7 +3,7 @@
 //
 // Aligned to the frontend's Invoice / SalesReportRow / Employee interfaces.
 // Nested Tour Package objects (passportInfo, ticketInfo, accommodation,
-// transport, visaInfo, medicalInfo, billing) are Prisma "composite types" —
+// transport, visaInfo, billing) are Prisma "composite types" —
 // MongoDB's native way to store embedded documents. They live inside the
 // Invoice document itself, not as separate collections, which matches how
 // your TS interface already nests them.
@@ -192,19 +192,6 @@ type VisaInfo {
   profit           Float?
 }
 
-type MedicalInfo {
-  hospitalName      String?
-  doctorName        String?
-  appointmentDate   DateTime?
-  treatmentCategory String?
-  companionName     String?
-  ambulanceRequired Boolean?
-  treatmentCost     Float?
-  salePrice         Float?
-  costPrice         Float?
-  profit            Float?
-}
-
 type HotelService {
   name      String?
   costPrice Float?
@@ -290,7 +277,6 @@ model Invoice {
   accommodation      Accommodation?
   transport          Transport?
   visaInfo           VisaInfo?
-  medicalInfo        MedicalInfo?
   billing            Billing?
   hotelCustomerCount Int?
   hotelServices      HotelService[]

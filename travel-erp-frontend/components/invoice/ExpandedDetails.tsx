@@ -1,10 +1,9 @@
 import React from 'react'
-import { User, Plane, HeartPulse, Hotel, ShieldCheck, Users } from 'lucide-react'
+import { User, Plane, Hotel, ShieldCheck, Users } from 'lucide-react'
 import {
   Accommodation,
   Billing,
   InvoiceContact,
-  MedicalInfo,
   Passenger,
   PassportInfo,
   TicketInfo,
@@ -26,7 +25,6 @@ interface ExpandedDetailsProps {
     client?: InvoiceContact
     reference?: InvoiceContact
     ticketInfo?: TicketInfo
-    medicalInfo?: MedicalInfo
     visaInfo?: VisaInfo
     accommodation?: Accommodation
     billing?: Billing
@@ -134,67 +132,6 @@ const ExpandedDetails = ({ inv }: ExpandedDetailsProps) => {
           </div>
 
           <div className="space-y-4">
-            {inv.medicalInfo && inv.medicalInfo.hospitalName ? (
-              <div className="bg-emerald-50/50 p-4 rounded-xl border border-emerald-100/60 space-y-2">
-                <h4 className="font-extrabold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5 pb-1 border-b border-emerald-100">
-                  <HeartPulse className="h-4 w-4 text-emerald-600 animate-pulse" />
-                  Medical Coordination Detail
-                </h4>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
-                  <div className="col-span-2">
-                    <span className="text-slate-500 block font-bold">Partner Hospital:</span>
-                    <span className="font-extrabold text-slate-800 text-xs">{inv.medicalInfo.hospitalName}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block font-bold">Consulting Doctor:</span>
-                    <span className="font-bold text-slate-800">
-                      {inv.medicalInfo.doctorName || 'Assigned Specialist'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block font-bold">Treatment Dept:</span>
-                    <span className="font-bold text-slate-800">
-                      {inv.medicalInfo.treatmentCategory || 'General Diagnostics'}
-                    </span>
-                  </div>
-                  <div className="col-span-2">
-                    <span className="text-slate-500 block font-bold">Appointment Scheduled:</span>
-                    <span className="font-semibold text-emerald-700 font-mono">
-                      {inv.medicalInfo.appointmentDate
-                        ? new Date(inv.medicalInfo.appointmentDate).toLocaleString(undefined, {
-                            month: 'long',
-                            day: 'numeric',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : 'TBD'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block font-bold">Accompanied Attendant:</span>
-                    <span className="font-medium text-slate-800">{inv.medicalInfo.companionName || 'None'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block font-bold">Ambulance Care:</span>
-                    <span
-                      className={`font-bold px-1.5 py-0.5 rounded text-3xs inline-block ${inv.medicalInfo.ambulanceRequired ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}
-                    >
-                      {inv.medicalInfo.ambulanceRequired ? 'Ambulance / Wheelchair Requested' : 'Not Required'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 space-y-2 text-3xs text-slate-500">
-                <p className="font-semibold text-slate-600">Standard Travel Voucher</p>
-                <p>
-                  This transaction is a standard flights or visa voucher and has no associated hospital companion files
-                  or doctor appointment coordination data.
-                </p>
-              </div>
-            )}
-
             {inv.accommodation && inv.accommodation.hotelName && (
               <div className="space-y-2">
                 <h4 className="font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5 pb-1 border-b border-slate-100">

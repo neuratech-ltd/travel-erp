@@ -1,7 +1,9 @@
 import { Request, Response } from 'express'
 import {
   createAirTicketInvoice,
+  createHotelInvoice,
   createHotelVisaInvoice,
+  createVisaInvoice,
   createNonCommissionInvoice,
   createReissueInvoice,
   createTourPackageInvoice,
@@ -29,6 +31,14 @@ export const createAirTicketInvoiceController = async (req: Request, res: Respon
 
 export const createHotelVisaInvoiceController = async (req: Request, res: Response) => {
   return sendCreateResponse(res, () => createHotelVisaInvoice(req.body))
+}
+
+export const createHotelInvoiceController = async (req: Request, res: Response) => {
+  return sendCreateResponse(res, () => createHotelInvoice(req.body))
+}
+
+export const createVisaInvoiceController = async (req: Request, res: Response) => {
+  return sendCreateResponse(res, () => createVisaInvoice(req.body))
 }
 
 export const createNonCommissionInvoiceController = async (req: Request, res: Response) => {
