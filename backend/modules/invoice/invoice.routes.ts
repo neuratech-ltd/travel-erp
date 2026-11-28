@@ -1,16 +1,45 @@
-import express from 'express'
-import * as invoiceController from './invoice.controller.js'
+import express from "express";
+import * as invoiceController from "./invoice.controller.js";
+import { requireAuth } from "../auth/auth.middleware.js";
 
-const router: express.Router = express.Router()
+const router: express.Router = express.Router();
 
-router.post('/air-ticket', invoiceController.createAirTicketInvoiceController)
-router.post('/hotel-visa', invoiceController.createHotelVisaInvoiceController)
-router.post('/hotel', invoiceController.createHotelInvoiceController)
-router.post('/visa', invoiceController.createVisaInvoiceController)
-router.post('/non-commission', invoiceController.createNonCommissionInvoiceController)
-router.post('/reissue', invoiceController.createReissueInvoiceController)
-router.post('/tour-package', invoiceController.createTourPackageInvoiceController)
-router.get('/', invoiceController.getAllInvoicesController)
-router.delete('/:id', invoiceController.deleteInvoiceController)
+router.post(
+  "/air-ticket",
+  requireAuth,
+  invoiceController.createAirTicketInvoiceController,
+);
+router.post(
+  "/hotel-visa",
+  requireAuth,
+  invoiceController.createHotelVisaInvoiceController,
+);
+router.post(
+  "/hotel",
+  requireAuth,
+  invoiceController.createHotelInvoiceController,
+);
+router.post(
+  "/visa",
+  requireAuth,
+  invoiceController.createVisaInvoiceController,
+);
+router.post(
+  "/non-commission",
+  requireAuth,
+  invoiceController.createNonCommissionInvoiceController,
+);
+router.post(
+  "/reissue",
+  requireAuth,
+  invoiceController.createReissueInvoiceController,
+);
+router.post(
+  "/tour-package",
+  requireAuth,
+  invoiceController.createTourPackageInvoiceController,
+);
+router.get("/", requireAuth, invoiceController.getAllInvoicesController);
+router.delete("/:id", requireAuth, invoiceController.deleteInvoiceController);
 
-export default router
+export default router;

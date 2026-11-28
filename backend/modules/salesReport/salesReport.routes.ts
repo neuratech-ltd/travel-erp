@@ -1,9 +1,10 @@
-import express from 'express'
-import * as salesReportController from './salesReport.controller.js'
+import express from "express";
+import * as salesReportController from "./salesReport.controller.js";
+import { requireAuth } from "../auth/auth.middleware.js";
 
-const router: express.Router = express.Router()
+const router: express.Router = express.Router();
 
-router.get('/', salesReportController.getSalesReport)
-router.get('/:id', salesReportController.getReportByIdController)
+router.get("/", requireAuth, salesReportController.getSalesReport);
+router.get("/:id", requireAuth, salesReportController.getReportByIdController);
 
-export default router
+export default router;

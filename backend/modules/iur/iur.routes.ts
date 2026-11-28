@@ -10,6 +10,8 @@ import {
   saveIurConfigurationController,
 } from "./iur.controller.js";
 
+import { requireAuth } from "../auth/auth.middleware.js";
+
 const router = Router();
 
 // function authenticateIurAgent(
@@ -31,20 +33,24 @@ const router = Router();
 
 // For initial testing, protect every IUR route with the
 // integration key. Later, use separate agent and user auth.
-router.post("/import", importIurController);
+router.post("/import", requireAuth, importIurController);
 
-router.post("/scan", scanIurDirectoryController);
+router.post("/scan", requireAuth, scanIurDirectoryController);
 
-router.get("/configuration", getIurConfigurationController);
+router.get("/configuration", requireAuth, getIurConfigurationController);
 
-router.put("/configuration", saveIurConfigurationController);
+router.put("/configuration", requireAuth, saveIurConfigurationController);
 
-router.get("/imports", listIurImportsController);
+router.get("/imports", requireAuth, listIurImportsController);
 
-router.get("/suggestions", getIurSuggestionsController);
+router.get("/suggestions", requireAuth, getIurSuggestionsController);
 
-router.get("/imports/by-ticket/:ticketNumber", getIurImportByTicketController);
+router.get(
+  "/imports/by-ticket/:ticketNumber",
+  requireAuth,
+  getIurImportByTicketController,
+);
 
-router.get("/imports/:id", getIurImportController);
+router.get("/imports/:id", requireAuth, getIurImportController);
 
 export default router;
