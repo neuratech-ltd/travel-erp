@@ -6,6 +6,7 @@ export const paths = {
   root: rootPath.root,
   login: `${rootPath.root}login`,
   dashboard: `${rootPath.root}`,
+  dashboardAlias: `${rootPath.root}dashboard`,
   aiConsultant: `${rootPath.root}ai-consultant`,
   airTicketInvoice: `${rootPath.root}air-ticket-invoice`,
   employees: `${rootPath.root}employees`,
