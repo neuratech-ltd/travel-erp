@@ -11,6 +11,7 @@ import {
   setConfiguredIurDirectory,
 } from "./iur.service.js";
 import path from "node:path";
+import type { IurDirectoryScanResult } from "./iur.types.js";
 
 export async function importIurController(
   req: Request,
@@ -75,18 +76,38 @@ export async function listIurImportsController(
   res: Response,
   next: NextFunction,
 ) {
+  let scan: IurDirectoryScanResult;
   try {
-    const scan = await scanIurDirectory();
-    const page = Math.max(
-      1,
-      Number.parseInt(String(req.query.page ?? "1"), 10) || 1,
-    );
+    scan = await scanIurDirectory();
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      scan = {
+        directory: getIurDirectory(),
+        discovered: 0,
+        imported: 0,
+        duplicates: 0,
+        errors: [
+          {
+            fileName: "",
+            message: "Server IUR directory is unavailable; uploaded imports remain available.",
+          },
+        ],
+      };
+    } else {
+      return next(error);
+    }
+  }
 
-    const limit = Math.min(
-      100,
-      Math.max(1, Number.parseInt(String(req.query.limit ?? "20"), 10) || 20),
-    );
+  const page = Math.max(
+    1,
+    Number.parseInt(String(req.query.page ?? "1"), 10) || 1,
+  );
+  const limit = Math.min(
+    100,
+    Math.max(1, Number.parseInt(String(req.query.limit ?? "20"), 10) || 20),
+  );
 
+  try {
     const [items, total] = await Promise.all([
       prisma.iurImport.findMany({
         skip: (page - 1) * limit,
@@ -120,12 +141,6 @@ export async function listIurImportsController(
       },
     });
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return res.status(503).json({
-        message: `IUR directory does not exist: ${getIurDirectory()}`,
-        directory: getIurDirectory(),
-      });
-    }
     next(error);
   }
 }
