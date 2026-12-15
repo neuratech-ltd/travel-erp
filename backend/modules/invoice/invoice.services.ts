@@ -16,9 +16,6 @@ interface InvoiceContactInput {
   email?: string;
 }
 
-// ---------------------------------------------------------------
-// SHARED BASE INPUTS
-// ---------------------------------------------------------------
 interface BaseInvoiceInputs {
   clientId?: string;
   client?: InvoiceContactInput | string;
@@ -162,18 +159,6 @@ interface TourPackageInputs extends BaseInvoiceInputs {
     visaType?: string;
     visaDeliveryDate?: DateLike;
     visaNo?: string;
-    salePrice?: NumericLike;
-    costPrice?: NumericLike;
-    profit?: NumericLike;
-  };
-  medicalInfo?: {
-    hospitalName?: string;
-    doctorName?: string;
-    appointmentDate?: DateLike;
-    treatmentCategory?: string;
-    companionName?: string;
-    ambulanceRequired?: boolean;
-    treatmentCost?: NumericLike;
     salePrice?: NumericLike;
     costPrice?: NumericLike;
     profit?: NumericLike;
@@ -632,6 +617,18 @@ export async function createHotelVisaInvoice(data: HotelVisaInputs) {
   });
 }
 
+export async function createHotelInvoice(
+  data: Omit<HotelVisaInputs, "bookingType">,
+) {
+  return createHotelVisaInvoice({ ...data, bookingType: "Hotel" });
+}
+
+export async function createVisaInvoice(
+  data: Omit<HotelVisaInputs, "bookingType">,
+) {
+  return createHotelVisaInvoice({ ...data, bookingType: "Visa" });
+}
+
 // ---------------------------------------------------------------
 // CREATE: TOUR PACKAGE (unchanged embedded structure, renames applied)
 // ---------------------------------------------------------------
@@ -714,21 +711,6 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
       }
     : undefined;
 
-  const medicalInfo = data.medicalInfo
-    ? {
-        hospitalName: data.medicalInfo.hospitalName,
-        doctorName: data.medicalInfo.doctorName,
-        appointmentDate: toDate(data.medicalInfo.appointmentDate),
-        treatmentCategory: data.medicalInfo.treatmentCategory,
-        companionName: data.medicalInfo.companionName,
-        ambulanceRequired: data.medicalInfo.ambulanceRequired,
-        treatmentCost: toNumber(data.medicalInfo.treatmentCost),
-        salePrice: toNumber(data.medicalInfo.salePrice),
-        costPrice: toNumber(data.medicalInfo.costPrice),
-        profit: toNumber(data.medicalInfo.profit),
-      }
-    : undefined;
-
   const billing = data.billing
     ? {
         unitPrice: toNumber(data.billing.unitPrice),
@@ -764,7 +746,6 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
       accommodation,
       transport,
       visaInfo,
-      medicalInfo,
       billing,
       totalPurchaseCost:
         purchasePrice === undefined ? 0 : toNumber(purchasePrice),

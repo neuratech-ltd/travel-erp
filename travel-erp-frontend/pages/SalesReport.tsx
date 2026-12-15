@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { FileSpreadsheet, Printer, Download, Search, Building, MapPin, Info, RefreshCw, FileText } from 'lucide-react'
+import { FileSpreadsheet, Printer, Download, Search, Building, MapPin, Info, RefreshCw, FileText, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Invoice, SalesReportRow } from '../types'
 import { api } from '../lib/api'
 import InvoicePdfModal from '../components/invoice/InvoicePdfModal'
@@ -67,6 +67,8 @@ export default function SalesReport() {
   const [referenceByFilter, setReferenceByFilter] = useState('All')
   const [ticketTypeFilter, setTicketTypeFilter] = useState('All')
   const [dueFilter, setDueFilter] = useState<DueFilter>('All')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
 
   const fetchRows = async () => {
     setIsLoading(true)
@@ -182,6 +184,22 @@ export default function SalesReport() {
       },
     )
   }, [filteredRows])
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
+  const paginatedRows = useMemo(() => {
+    const start = (currentPage - 1) * pageSize
+    return filteredRows.slice(start, start + pageSize)
+  }, [currentPage, filteredRows, pageSize])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [monthFilter, yearFilter, referenceByFilter, ticketTypeFilter, dueFilter, searchQuery, pageSize])
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [currentPage, totalPages])
 
   const handlePrint = () => {
     setReportPdfOpen(true)
@@ -563,7 +581,7 @@ export default function SalesReport() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-300 bg-white">
-              {filteredRows.map((row) => (
+              {paginatedRows.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50 transition-colors">
                   <td className="py-2 px-2 border-r border-slate-300 font-medium text-slate-700">
                     {formatDate(row.date)}
@@ -713,6 +731,49 @@ export default function SalesReport() {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500 print:hidden">
+          <div className="flex items-center gap-2">
+            <span>Rows per page</span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-slate-700 outline-none"
+            >
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+            <span>
+              {filteredRows.length === 0
+                ? '0 results'
+                : `${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, filteredRows.length)} of ${filteredRows.length}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              disabled={currentPage === 1}
+              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              title="Previous page"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="font-semibold text-slate-700">
+              Page {Math.min(currentPage, totalPages)} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              disabled={currentPage >= totalPages}
+              className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              title="Next page"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="mt-8 pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4 text-4xs text-slate-400 font-medium">

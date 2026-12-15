@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ChangeEvent } from 'react'
+import axios from 'axios'
+import { api } from '../../lib/api'
 
 type IurImport = {
   id: string
@@ -58,57 +60,34 @@ type ImportResponse = {
   }
 }
 
-type IurConfiguration = {
-  directory: string
-  configured: boolean
+const getErrorMessage = (error: unknown, fallback: string) => {
+  if (axios.isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message ?? fallback
+  }
+
+  return error instanceof Error ? error.message : fallback
 }
 
 export default function IurImports() {
   const [data, setData] = useState<ImportResponse | null>(null)
-  const [configuration, setConfiguration] = useState<IurConfiguration | null>(null)
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const [importError, setImportError] = useState('')
-  const [directory, setDirectory] = useState('')
+  const [uploadStatus, setUploadStatus] = useState('')
 
   async function loadImports(page = 1) {
     try {
       setLoading(true)
       setError('')
 
-      const configurationResponse = await fetch('/api/iur/configuration', {
-        credentials: 'include',
+      const { data: importsResult } = await api.get<ImportResponse>('/iur/imports', {
+        params: { page, limit: 20 },
       })
-
-      if (!configurationResponse.ok) {
-        throw new Error('Unable to load IUR configuration')
-      }
-
-      const configurationResult: IurConfiguration = await configurationResponse.json()
-      setConfiguration(configurationResult)
-      setDirectory((current) => current || configurationResult.directory)
-
-      if (!configurationResult.configured) {
-        setData({
-          items: [],
-          pagination: { page, limit: 20, total: 0, totalPages: 0 },
-        })
-        return
-      }
-
-      const importsResponse = await fetch(`/api/iur/imports?page=${page}&limit=20`, {
-        credentials: 'include',
-      })
-
-      if (!importsResponse.ok) {
-        throw new Error('Unable to load IUR imports')
-      }
-
-      const result: ImportResponse = await importsResponse.json()
-      setData(result)
+      setData(importsResult)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unexpected error')
+      setError(getErrorMessage(err, 'Unable to load IUR imports'))
     } finally {
       setLoading(false)
     }
@@ -118,33 +97,74 @@ export default function IurImports() {
     void loadImports()
   }, [])
 
-  async function saveDirectory(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function handleFolderSelection(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? [])
+    setSelectedFiles(files.filter((file) => file.name.toLowerCase().endsWith('.txt')))
+    setImportError(
+      files.some((file) => !file.name.toLowerCase().endsWith('.txt'))
+        ? 'Only TXT files will be uploaded.'
+        : '',
+    )
+    setUploadStatus('')
+  }
+
+  async function uploadSelectedFiles() {
+    const files = selectedFiles.filter((file) => file.name.toLowerCase().endsWith('.txt'))
+    if (files.length === 0) {
+      setImportError('Choose a folder containing TXT files first.')
+      return
+    }
 
     try {
-      setSaving(true)
+      setUploading(true)
       setImportError('')
+      setUploadStatus('')
 
-      const response = await fetch('/api/iur/configuration', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ directory: directory.trim() }),
-      })
+      let imported = 0
+      let duplicates = 0
+      const failures: string[] = []
 
-      if (!response.ok) {
-        const result = (await response.json().catch(() => null)) as { message?: string } | null
-        throw new Error(result?.message ?? 'Unable to save the IUR folder path')
+      for (const file of files) {
+        if (file.size > 2_000_000) {
+          failures.push(`${file.name}: file exceeds the 2 MB limit`)
+          continue
+        }
+
+        try {
+          const content = await file.text()
+          const sourceDevice = (file.webkitRelativePath.split('/')[0] || 'browser-upload').slice(
+            0,
+            100,
+          )
+          const { data: result } = await api.post<{ duplicate: boolean }>('/iur/import', {
+            fileName: file.name,
+            sourceDevice,
+            content,
+          })
+
+          if (result.duplicate) {
+            duplicates += 1
+          } else {
+            imported += 1
+          }
+        } catch (uploadError) {
+          failures.push(`${file.name}: ${getErrorMessage(uploadError, 'Upload failed')}`)
+        }
       }
 
-      const result: { directory: string; configured: boolean; scan: unknown } = await response.json()
-      setConfiguration({ directory: result.directory, configured: result.configured })
-      setDirectory(result.directory)
+      setSelectedFiles([])
       await loadImports(1)
+      if (failures.length > 0) {
+        setImportError(
+          `Uploaded ${imported} new file(s); ${duplicates} duplicate(s). ${failures.slice(0, 3).join('; ')}`,
+        )
+      } else {
+        setUploadStatus(`Uploaded ${imported} new file(s); ${duplicates} duplicate(s) skipped.`)
+      }
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Unable to save the IUR folder path')
+      setImportError(getErrorMessage(err, 'Unable to upload IUR files'))
     } finally {
-      setSaving(false)
+      setUploading(false)
     }
   }
 
@@ -172,42 +192,48 @@ export default function IurImports() {
         <button
           className="rounded-md border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
           onClick={() => void loadImports(data?.pagination.page ?? 1)}
-          disabled={saving || loading}
+          disabled={uploading || loading}
         >
           Refresh
         </button>
       </div>
 
-      <form className="rounded-lg border p-4" onSubmit={(event) => void saveDirectory(event)}>
+      <div className="rounded-lg border bg-white p-4">
         <label className="block text-sm font-medium" htmlFor="iur-folder">
-          IUR folder path
+          Choose an IUR folder from this device
         </label>
         <p className="mt-1 text-sm text-gray-500">
-          Save the server folder path once. IUR TXT files will be read from this folder whenever the list loads.
+          TXT files will be uploaded to the server. Choose the folder again when you have new files to import.
         </p>
         <input
           id="iur-folder"
-          type="text"
-          value={directory}
-          onChange={(event) => setDirectory(event.target.value)}
-          placeholder="C:\IUR"
-          required
-          disabled={saving}
-          className="mt-3 block w-full rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          ref={(input) => input?.setAttribute('webkitdirectory', '')}
+          type="file"
+          multiple
+          accept=".txt,text/plain"
+          onChange={handleFolderSelection}
+          disabled={uploading}
+          className="mt-3 block w-full text-sm disabled:cursor-not-allowed disabled:opacity-50"
         />
         <button
-          type="submit"
-          disabled={saving || !directory.trim()}
+          type="button"
+          disabled={uploading || selectedFiles.length === 0}
+          onClick={() => void uploadSelectedFiles()}
           className="mt-3 rounded-md bg-black px-3 py-2 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {saving ? 'Saving and scanning...' : configuration?.configured ? 'Update folder path' : 'Save folder path'}
+          {uploading ? 'Uploading files...' : `Upload ${selectedFiles.length} TXT file(s)`}
         </button>
         {importError && (
           <p className="mt-2 text-sm text-red-700" role="alert">
             {importError}
           </p>
         )}
-      </form>
+        {uploadStatus && (
+          <p className="mt-2 text-sm text-emerald-700" role="status">
+            {uploadStatus}
+          </p>
+        )}
+      </div>
 
       <p className="text-sm text-gray-500">{data?.pagination.total ?? 0} imported files</p>
 

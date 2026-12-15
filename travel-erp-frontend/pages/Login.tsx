@@ -69,9 +69,9 @@ const Login = () => {
               <label htmlFor="password" className="text-sm font-medium text-slate-700">
                 Password
               </label>
-              <a href="#" className="text-xs font-medium text-emerald-700 hover:text-emerald-800">
+              {/* <a href="#" className="text-xs font-medium text-emerald-700 hover:text-emerald-800">
                 Forgot password?
-              </a>
+              </a> */}
             </div>
             <Input
               id="password"

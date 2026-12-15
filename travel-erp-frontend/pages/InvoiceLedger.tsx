@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react'
-import { Search, Trash2, DollarSign, TrendingUp, Layers, ChevronDown, ChevronUp, Users, FileText } from 'lucide-react'
+import React, { useState, useEffect, useMemo } from 'react'
+import { Search, Trash2, DollarSign, TrendingUp, Layers, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Users, FileText } from 'lucide-react'
 import { Invoice } from '../types'
 import ExpandedDetails from '../components/invoice/ExpandedDetails'
 import InvoicePdfModal from '../components/invoice/InvoicePdfModal'
@@ -21,6 +21,8 @@ export default function InvoiceLedger() {
   const [isSavingPayment, setIsSavingPayment] = useState(false)
   const [pdfInvoice, setPdfInvoice] = useState<Invoice | null>(null)
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   const loadInvoices = async () => {
     try {
@@ -144,6 +146,43 @@ export default function InvoiceLedger() {
     { sales: 0, profit: 0 },
   )
 
+  const filteredInvoices = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    return fetchInvoices.filter((invoice) => {
+      const passengers = invoice.passengers ?? []
+      const matchesSearch =
+        query === '' ||
+        invoice.invoiceNo.toLowerCase().includes(query) ||
+        (invoice.client?.name ?? '').toLowerCase().includes(query) ||
+        passengers.some((passenger) => passenger.paxName.toLowerCase().includes(query)) ||
+        (invoice.passportInfo?.paxName ?? '').toLowerCase().includes(query) ||
+        (invoice.ticketInfo?.route ?? '').toLowerCase().includes(query) ||
+        (invoice.accommodation?.hotelName ?? '').toLowerCase().includes(query)
+
+      return (
+        matchesSearch &&
+        (typeFilter === 'All' || invoice.type === typeFilter) &&
+        (statusFilter === 'All' || invoice.status === statusFilter)
+      )
+    })
+  }, [fetchInvoices, searchQuery, statusFilter, typeFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize))
+  const paginatedInvoices = useMemo(() => {
+    const start = (currentPage - 1) * pageSize
+    return filteredInvoices.slice(start, start + pageSize)
+  }, [currentPage, filteredInvoices, pageSize])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, typeFilter, statusFilter, pageSize])
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [currentPage, totalPages])
+
   return (
     <div id="invoice-ledger-container" className="flex-1 p-8 bg-slate-50 overflow-y-auto space-y-6">
       <div id="ledger-filters" className="bg-white p-6 rounded-2xl border border-slate-200/60 shadow-sm space-y-4">
@@ -247,7 +286,7 @@ export default function InvoiceLedger() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-2xs text-slate-700">
-              {fetchInvoices.map((inv: Invoice) => {
+              {paginatedInvoices.map((inv: Invoice) => {
                 const isRefund = inv.type === 'REFUND'
                 const revenue = inv.totalClientPrice ?? inv.billing?.netTotal ?? 0
                 const profitVal = inv.totalProfit ?? inv.billing?.totalProfit ?? 0
@@ -354,7 +393,7 @@ export default function InvoiceLedger() {
                 )
               })}
 
-              {fetchInvoices.length === 0 && (
+              {filteredInvoices.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400 font-medium">
                     No invoices matched current query filter parameters.
@@ -363,6 +402,49 @@ export default function InvoiceLedger() {
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-1 text-xs text-slate-500">
+        <div className="flex items-center gap-2">
+          <span>Rows per page</span>
+          <select
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-slate-700 outline-none"
+          >
+            <option value={10}>10</option>
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+          </select>
+          <span>
+            {filteredInvoices.length === 0
+              ? '0 results'
+              : `${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, filteredInvoices.length)} of ${filteredInvoices.length}`}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+            disabled={currentPage === 1}
+            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            title="Previous page"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="font-semibold text-slate-700">
+            Page {Math.min(currentPage, totalPages)} of {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+            disabled={currentPage >= totalPages}
+            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            title="Next page"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
         </div>
       </div>
 

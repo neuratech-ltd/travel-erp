@@ -1,11 +1,12 @@
-import express from 'express'
-import * as employeeController from './employee.controller.js'
+import express from "express";
+import * as employeeController from "./employee.controller.js";
+import { requireAuth } from "../auth/auth.middleware.js";
 
-const router: express.Router = express.Router()
+const router: express.Router = express.Router();
 
-router.get('/', employeeController.getEmployees)
-router.post('/', employeeController.createEmployeeController)
-router.get('/:id', employeeController.getEmployeeByIdController)
-router.put('/:id', employeeController.updateEmployeeController)
+router.get("/", requireAuth, employeeController.getEmployees);
+router.post("/", requireAuth, employeeController.createEmployeeController);
+router.get("/:id", requireAuth, employeeController.getEmployeeByIdController);
+router.put("/:id", requireAuth, employeeController.updateEmployeeController);
 
-export default router
+export default router;

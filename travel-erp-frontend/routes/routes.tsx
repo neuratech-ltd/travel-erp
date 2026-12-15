@@ -1,9 +1,11 @@
-import { createBrowserRouter, type RouteObject } from 'react-router-dom'
+import axios from 'axios'
+import { createBrowserRouter, redirect, type RouteObject } from 'react-router-dom'
 import { paths } from './paths'
 import { Suspense, lazy } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import ErrorBoundaryFallback from '../components/common/errors/ErrorBoundaryFallback'
 import Clients from '../pages/Clients'
+import { api } from '../lib/api'
 
 const App = lazy(() => import('../App'))
 
@@ -12,6 +14,8 @@ const AiConsultant = lazy(() => import('../pages/AiConsultant'))
 const AirTicketInvoice = lazy(() => import('../pages/AirTicketInvoice'))
 const Employees = lazy(() => import('../pages/Employees'))
 const HotelVisaInvoice = lazy(() => import('../pages/HotelVisaInvoice'))
+const HotelInvoice = lazy(() => import('../pages/HotelInvoice'))
+const VisaInvoice = lazy(() => import('../pages/VisaInvoice'))
 const InvoiceLedger = lazy(() => import('../pages/InvoiceLedger'))
 const IurImports = lazy(() => import('../pages/IurImports'))
 const NonCommissionInvoice = lazy(() => import('../pages/NonCommissionInvoice'))
@@ -27,6 +31,19 @@ export const routes: RouteObject[] = [
     element: <Login />,
   },
   {
+    shouldRevalidate: () => true,
+    loader: async () => {
+      try {
+        await api.get('/auth/me')
+        return null
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+          throw redirect(paths.login)
+        }
+
+        throw error
+      }
+    },
     element: (
       <Suspense fallback={<div className="flex justify-center items-center h-screen w-screen">Loading...</div>}>
         <ErrorBoundary fallbackRender={ErrorBoundaryFallback}>
@@ -37,6 +54,10 @@ export const routes: RouteObject[] = [
     children: [
       {
         index: true,
+        element: <DashboardOverview />,
+      },
+      {
+        path: paths.dashboardAlias,
         element: <DashboardOverview />,
       },
       {
@@ -58,6 +79,14 @@ export const routes: RouteObject[] = [
       {
         path: paths.hotelVisaInvoice,
         element: <HotelVisaInvoice />,
+      },
+      {
+        path: paths.hotelInvoice,
+        element: <HotelInvoice />,
+      },
+      {
+        path: paths.visaInvoice,
+        element: <VisaInvoice />,
       },
       {
         path: paths.invoiceLedger,
