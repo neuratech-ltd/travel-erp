@@ -82,4 +82,18 @@ const updateEmployee = async (id: string, employeeData: Partial<Employee>) => {
   }
 };
 
-export { getAllEmployees, getEmployeeById, createEmployee, updateEmployee };
+const deleteEmployee = async (id: string) => {
+  const employee = await prisma.employee.findUnique({ where: { id }, select: { id: true } });
+  if (!employee) return { deleted: false, reason: "not-found" } as const;
+
+  const invoice = await prisma.invoice.findFirst({
+    where: { referenceId: id },
+    select: { id: true },
+  });
+  if (invoice) return { deleted: false, reason: "has-invoices" } as const;
+
+  await prisma.employee.delete({ where: { id } });
+  return { deleted: true } as const;
+};
+
+export { getAllEmployees, getEmployeeById, createEmployee, updateEmployee, deleteEmployee };

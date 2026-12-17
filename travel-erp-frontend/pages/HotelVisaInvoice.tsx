@@ -1,40 +1,15 @@
-import React, { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Hotel } from 'lucide-react'
 import TitleCard from '../components/common/TitleCard'
 import HotelAndVisaForm from '../components/forms/HotelAndVisaForm'
-import { api } from '../lib/api'
+import { useClients } from '../hooks/useClients'
+import { useEmployees } from '../hooks/useEmployees'
 
 export default function HotelVisaInvoice() {
-  const [loading, setLoading] = useState(true)
   const [bookingType, setBookingType] = useState<'Hotel' | 'Visa'>('Hotel')
-  const [employeesList, setEmployeesList] = useState<any[]>([])
-  const [clientsList, setClientsList] = useState<any[]>([])
-
-  useEffect(() => {
-    const loadData = async () => {
-      setLoading(true)
-
-      try {
-        const [employeesResponse, clientsResponse] = await Promise.all([api.get('/employees'), api.get('/clients')])
-        const employeesJson = employeesResponse.data
-        const clientsJson = clientsResponse.data
-
-        if (employeesJson.success) {
-          setEmployeesList(employeesJson.data)
-        }
-
-        if (clientsJson.success) {
-          setClientsList(clientsJson.data)
-        }
-      } catch (error) {
-        console.error('Failed to load hotel/visa form data:', error)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    loadData()
-  }, [])
+  const { data: employeesList = [], isLoading: employeesLoading } = useEmployees()
+  const { data: clientsList = [], isLoading: clientsLoading } = useClients()
+  const loading = employeesLoading || clientsLoading
 
   return (
     <div id="hotel-visa-container" className="flex-1 p-8 bg-slate-50 overflow-y-auto space-y-6 animate-fade-in">

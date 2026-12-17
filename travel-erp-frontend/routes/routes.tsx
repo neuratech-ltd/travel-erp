@@ -1,11 +1,11 @@
 import axios from 'axios'
-import { createBrowserRouter, redirect, type RouteObject } from 'react-router-dom'
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom'
 import { paths } from './paths'
 import { Suspense, lazy } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import ErrorBoundaryFallback from '../components/common/errors/ErrorBoundaryFallback'
 import Clients from '../pages/Clients'
-import { api } from '../lib/api'
+import { useCurrentUser } from '../hooks/useAuth'
 
 const App = lazy(() => import('../App'))
 
@@ -25,29 +25,32 @@ const TourPackageInvoice = lazy(() => import('../pages/TourPackageInvoice'))
 const Login = lazy(() => import('../pages/Login'))
 const Refunds = lazy(() => import('../pages/Refunds'))
 
+function AuthenticatedApp() {
+  const { isPending, error } = useCurrentUser()
+
+  if (isPending) {
+    return <div className="flex h-screen w-screen items-center justify-center">Loading...</div>
+  }
+  if (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      return <Navigate to={paths.login} replace />
+    }
+    throw error
+  }
+
+  return <App />
+}
+
 export const routes: RouteObject[] = [
   {
     path: paths.login,
     element: <Login />,
   },
   {
-    shouldRevalidate: () => true,
-    loader: async () => {
-      try {
-        await api.get('/auth/me')
-        return null
-      } catch (error) {
-        if (axios.isAxiosError(error) && error.response?.status === 401) {
-          throw redirect(paths.login)
-        }
-
-        throw error
-      }
-    },
     element: (
       <Suspense fallback={<div className="flex justify-center items-center h-screen w-screen">Loading...</div>}>
         <ErrorBoundary fallbackRender={ErrorBoundaryFallback}>
-          <App />
+          <AuthenticatedApp />
         </ErrorBoundary>
       </Suspense>
     ),

@@ -4,6 +4,7 @@ import {
   Client,
   createClient,
   updateClient,
+  deleteClient,
 } from "./client.services.js";
 
 const getClients = async (req: Client, res: any) => {
@@ -60,9 +61,28 @@ const updateClientController = async (req: any, res: any) => {
   }
 };
 
+const deleteClientController = async (req: any, res: any) => {
+  try {
+    const result = await deleteClient(req.params.id);
+    if (!result.deleted) {
+      const notFound = result.reason === "not-found";
+      return res.status(notFound ? 404 : 409).json({
+        success: false,
+        message: notFound ? "Client not found" : "Cannot delete a client with invoice history",
+      });
+    }
+
+    return res.status(200).json({ success: true, data: { id: req.params.id } });
+  } catch (error) {
+    console.error("Error in deleteClientController:", error);
+    return res.status(500).json({ success: false, message: "Failed to delete client" });
+  }
+};
+
 export {
   getClients,
   getClientByIdController,
   createClientController,
   updateClientController,
+  deleteClientController,
 };

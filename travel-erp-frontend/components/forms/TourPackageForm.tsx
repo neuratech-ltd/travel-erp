@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { User, Plane, Hotel, Ship, ShieldCheck, Save } from 'lucide-react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
 import SuccessPopup from '../common/SuccessPopup'
-import { api } from '../../lib/api'
+import { useCreateTourPackageInvoice } from '../../hooks/useInvoices'
+import { getApiErrorMessage } from '../../hooks/apiResponse'
+import { calculateTourPackageFinancials } from '../../../backend/modules/invoice/invoice.calculations'
 
 interface TourPackageFormProps {
   loading: boolean
-  employeesList: { id: number; name: string }[]
-  clientsList: { id: number; name: string }[]
+  employeesList: { id?: string; name: string }[]
+  clientsList: { id: string; name: string }[]
   subFormTab: 'passport' | 'ticket' | 'accommodation' | 'visa' | 'billing'
   setSubFormTab: (tab: 'passport' | 'ticket' | 'accommodation' | 'visa' | 'billing') => void
   invoiceNo?: string
@@ -47,6 +50,13 @@ interface TourPackageFormProps {
 }
 
 const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setSubFormTab }: TourPackageFormProps) => {
+  const createInvoiceMutation = useCreateTourPackageInvoice()
+  const {
+    register,
+    handleSubmit: validateForm,
+    reset,
+    formState: { errors },
+  } = useForm<Record<string, string>>()
   const [ticketSalePrice, setTicketSalePrice] = useState(0)
   const [ticketCostPrice, setTicketCostPrice] = useState(0)
   const [hotelNights, setHotelNights] = useState(1)
@@ -61,6 +71,7 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [successOpen, setSuccessOpen] = useState(false)
   const [successDetail, setSuccessDetail] = useState('')
+  const [formError, setFormError] = useState('')
 
   const toStringValue = (value: FormDataEntryValue | null) => {
     if (value === null) {
@@ -69,27 +80,42 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
     return String(value).trim()
   }
 
-  const ticketProfit = useMemo(() => ticketSalePrice - ticketCostPrice, [ticketCostPrice, ticketSalePrice])
-  const accommodationProfit = useMemo(
-    () => hotelSalePrice * Math.max(1, hotelNights) - hotelCostPrice * Math.max(1, hotelNights),
-    [hotelCostPrice, hotelNights, hotelSalePrice],
+  const tourFinancials = useMemo(
+    () =>
+      calculateTourPackageFinancials({
+        ticketSalePrice,
+        ticketCostPrice,
+        hotelSalePrice,
+        hotelCostPrice,
+        hotelNights,
+        visaSalePrice,
+        visaCostPrice,
+        transportSalePrice: 0,
+        transportCostPrice: 0,
+        billingQty,
+        discount,
+        extraFee,
+        agentCommission,
+      }),
+    [
+      agentCommission,
+      billingQty,
+      discount,
+      extraFee,
+      hotelCostPrice,
+      hotelNights,
+      hotelSalePrice,
+      ticketCostPrice,
+      ticketSalePrice,
+      visaCostPrice,
+      visaSalePrice,
+    ],
   )
-  const visaProfit = useMemo(() => visaSalePrice - visaCostPrice, [visaCostPrice, visaSalePrice])
-  const packageRevenue = useMemo(
-    () => ticketSalePrice + hotelSalePrice * Math.max(1, hotelNights) + visaSalePrice,
-    [hotelNights, hotelSalePrice, ticketSalePrice, visaSalePrice],
-  )
-  const packageCost = useMemo(
-    () => ticketCostPrice + hotelCostPrice * Math.max(1, hotelNights) + visaCostPrice,
-    [hotelCostPrice, hotelNights, ticketCostPrice, visaCostPrice],
-  )
-  const billingSubtotal = useMemo(() => packageRevenue * Math.max(1, billingQty), [billingQty, packageRevenue])
-  const billingTotalCost = useMemo(() => packageCost * Math.max(1, billingQty), [billingQty, packageCost])
-  const billingNetTotal = useMemo(() => billingSubtotal - discount + extraFee, [billingSubtotal, discount, extraFee])
-  const billingTotalProfit = useMemo(
-    () => billingNetTotal - billingTotalCost - agentCommission,
-    [agentCommission, billingNetTotal, billingTotalCost],
-  )
+  const {
+    billingSubtotal,
+    billingTotalCost,
+    billingTotalProfit,
+  } = tourFinancials
 
   useEffect(() => {
     if (!successOpen) {
@@ -100,20 +126,13 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
     return () => window.clearTimeout(timeout)
   }, [successOpen])
 
-  const createInvoice = async (invoiceData: any) => {
-    const { data } = await api.post('/invoices/tour-package', invoiceData)
-    if (!data.success) {
-      throw new Error(data.message || 'Failed to create invoice')
-    }
-
-    return data
-  }
-
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const submitForm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setIsSubmitting(true)
+    setFormError('')
 
-    const formData = new FormData(e.currentTarget)
+    const form = e.currentTarget
+    const formData = new FormData(form)
 
     const invoiceData = {
       clientName: toStringValue(formData.get('clientName')),
@@ -162,26 +181,25 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
       },
 
       billing: {
-        unitPrice: billingQty ? billingSubtotal / billingQty : billingSubtotal,
-        costPrice: billingQty ? billingTotalCost / billingQty : billingTotalCost,
         billingQty,
         discount,
         extraFee,
-        totalCost: billingTotalCost,
-        totalProfit: billingTotalProfit,
-        subTotal: billingSubtotal,
-        netTotal: billingNetTotal,
         agentCommission,
       },
     }
 
     try {
-      const result = await createInvoice(invoiceData)
+      const result = await createInvoiceMutation.mutateAsync(invoiceData)
+      const savedNetTotal = result.totalClientPrice
+      if (typeof savedNetTotal !== 'number' || !Number.isFinite(savedNetTotal)) {
+        throw new Error('Invoice response did not include the saved net total')
+      }
       setSuccessDetail(
-        `Invoice ${result.data?.invoiceNo || invoiceData.invoiceNumber} saved with ৳${billingNetTotal.toFixed(2)} net total.`,
+        `Invoice ${result.invoiceNo || invoiceData.invoiceNumber} saved with ৳${savedNetTotal.toFixed(2)} net total.`,
       )
       setSuccessOpen(true)
-      e.currentTarget.reset()
+      form.reset()
+      reset()
       setTicketSalePrice(0)
       setTicketCostPrice(0)
       setHotelNights(1)
@@ -195,13 +213,24 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
       setAgentCommission(0)
     } catch (error) {
       console.error('Error creating invoice:', error)
+      setFormError(getApiErrorMessage(error, 'Failed to save tour package.'))
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const handleSubmit = validateForm(
+    (_values, event) => {
+      if (event) void submitForm(event as React.FormEvent<HTMLFormElement>)
+    },
+    (formErrors) => {
+      const message = Object.values(formErrors).find((fieldError) => fieldError?.message)?.message
+      setFormError(typeof message === 'string' ? message : 'Please correct the highlighted form fields.')
+    },
+  )
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6">
       <SuccessPopup
         open={successOpen}
         title="Tour package saved"
@@ -214,7 +243,7 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
         <div>
           <label className="block text-slate-500 font-bold mb-1">Search Client *</label>
           <Combobox items={clientsList}>
-            <ComboboxInput name="clientName" placeholder="Select a client" />
+            <ComboboxInput {...register('clientName', { required: 'Client is required.' })} placeholder="Select a client" />
             <ComboboxContent>
               <ComboboxEmpty>No items found.</ComboboxEmpty>
               <ComboboxList>
@@ -247,13 +276,18 @@ const TourPackageForm = ({ loading, employeesList, clientsList, subFormTab, setS
           <label className="block text-slate-500 font-bold mb-1">Invoice No *</label>
           <input
             type="text"
-            name="invoiceNo"
+            {...register('invoiceNo', { required: 'Invoice number is required.' })}
             // value={invoiceNumber}
             // onChange={(e) => setInvoiceNumber(e.target.value)}
             className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 font-semibold outline-none"
             required
           />
         </div>
+        {(formError || errors.clientName || errors.invoiceNo) && (
+          <p className="text-xs font-semibold text-rose-600" role="alert">
+            {formError || errors.clientName?.message || errors.invoiceNo?.message}
+          </p>
+        )}
         <div>
           <label className="block text-slate-500 font-bold mb-1">Sales Date</label>
           <input

@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import { useState } from 'react'
 import { User, Plus, Search, CheckCircle, XCircle, RefreshCw } from 'lucide-react'
 import EmployeeStatsCard from '../components/employee/EmployeeStatsCard'
 import EmployeeCard from '../components/employee/EmployeeCard'
-import { Employee } from '../../backend/modules/employee/employee.services'
 import AddEmployeeModal from '../components/employee/AddEmployeeModal'
 import EditEmployeeModal from '../components/employee/EditEmployeeModal'
-import { api } from '../lib/api'
+import { useDeleteEmployee, useEmployees } from '../hooks/useEmployees'
+import type { Employee } from '../../backend/modules/employee/employee.services'
+import { getApiErrorMessage } from '../hooks/apiResponse'
 
 export default function Employees() {
-  const [employees, setEmployees] = useState<Employee[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const { data: employees = [], isLoading, refetch, error } = useEmployees()
+  const deleteEmployee = useDeleteEmployee()
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | undefined>(undefined)
 
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -20,121 +21,16 @@ export default function Employees() {
     setIsEditModalOpen(true)
   }
 
-  const fetchEmployees = async () => {
-    setIsLoading(true)
+  const handleDeleteEmployee = async (employee: Employee) => {
+    if (!employee.id || !window.confirm(`Delete employee ${employee.name}? Employees with invoice history cannot be deleted.`)) {
+      return
+    }
     try {
-      const { data: json } = await api.get('/employees')
-      if (json.success) {
-        setEmployees(json.data)
-      }
-    } catch (e) {
-      console.error('Failed to fetch employees', e)
-    } finally {
-      setIsLoading(false)
+      await deleteEmployee.mutateAsync(employee.id)
+    } catch (deleteError) {
+      window.alert(getApiErrorMessage(deleteError, 'Unable to delete employee.'))
     }
   }
-
-  useEffect(() => {
-    fetchEmployees()
-  }, [])
-
-  //   setEditingEmployee(null);
-  //   setFormData({
-  //     name: '',
-  //     designation: '',
-  //     department: 'Sales',
-  //     email: '',
-  //     phone: '',
-  //     joiningDate: new Date().toISOString().split('T')[0],
-  //     status: 'Active'
-  //   });
-  //   setFormError('');
-  //   setIsModalOpen(true);
-  // };
-
-  // const handleOpenEdit = (emp: Employee) => {
-  //   setEditingEmployee(emp);
-  //   setFormData({
-  //     name: emp.name,
-  //     designation: emp.designation,
-  //     department: emp.department,
-  //     email: emp.email,
-  //     phone: emp.phone,
-  //     joiningDate: emp.joiningDate,
-  //     status: emp.status
-  //   });
-  //   setFormError('');
-  //   setIsModalOpen(true);
-  // };
-
-  // const handleDelete = async (id: string, name: string) => {
-  //   if (confirm(`Are you sure you want to delete employee "${name}"?`)) {
-  //     try {
-  //       const res = await api.delete(`/employees/${id}`);
-  //       const json = res.data;
-  //       if (json.success) {
-  //         fetchEmployees();
-  //       } else {
-  //         alert(json.message || 'Failed to delete');
-  //       }
-  //     } catch (e) {
-  //       console.error(e);
-  //     }
-  //   }
-  // };
-
-  // const handleSubmit = async (e: React.FormEvent) => {
-  //   e.preventDefault();
-  //   if (!formData.name.trim()) {
-  //     setFormError('Employee name is required');
-  //     return;
-  //   }
-
-  //   try {
-  //     const res = editingEmployee
-  //       ? await api.put(`/employees/${editingEmployee.id}`, formData)
-  //       : await api.post('/employees', formData);
-  //     const json = res.data;
-  //     if (json.success) {
-  //       fetchEmployees();
-  //       setIsModalOpen(false);
-  //     } else {
-  //       setFormError(json.message || 'Operation failed');
-  //     }
-  //   } catch (err: any) {
-  //     setFormError(err.message || 'Network error');
-  //   }
-  // };
-
-  // Filtered employees
-  // const filteredEmployees = useMemo(() => {
-  //   return employees.filter(emp => {
-  //     const matchesDept = deptFilter === 'All' || emp.department === deptFilter;
-  //     const query = searchQuery.toLowerCase();
-  //     const matchesSearch = emp.name.toLowerCase().includes(query) ||
-  //                           emp.designation.toLowerCase().includes(query) ||
-  //                           emp.email.toLowerCase().includes(query) ||
-  //                           emp.phone.includes(query);
-  //     return matchesDept && matchesSearch;
-  //   });
-  // }, [employees]);
-
-  // // Unique departments for filter list
-  // const departments = useMemo(() => {
-  //   const list = new Set<string>();
-  //   employees.forEach(e => { if (e.department) list.add(e.department); });
-  //   return Array.from(list);
-  // }, [employees]);
-
-  // // Stats
-  // const stats = useMemo(() => {
-  //   const active = employees.filter(e => e.status === 'Active').length;
-  //   return {
-  //     total: employees.length,
-  //     active,
-  //     inactive: employees.length - active
-  //   };
-  // }, [employees]);
 
   return (
     <div id="employees-container" className="flex-1 p-6 bg-slate-50 overflow-y-auto space-y-6">
@@ -194,7 +90,7 @@ export default function Employees() {
         </div>
 
         <button
-          onClick={fetchEmployees}
+          onClick={() => void refetch()}
           className="p-2 text-slate-500 hover:text-emerald-600 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer self-start sm:self-auto"
           title="Refresh employees list"
         >
@@ -202,6 +98,7 @@ export default function Employees() {
         </button>
       </div>
 
+      {error && <p className="text-sm text-rose-700" role="alert">Unable to load employees.</p>}
       <div className="flex flex-row gap-4 flex-wrap">
         {isLoading ? (
           <div className="py-12 text-center text-slate-400 font-semibold text-xs animate-pulse">
@@ -213,7 +110,14 @@ export default function Employees() {
           </div>
         ) : (
           employees.map((emp) => (
-            <EmployeeCard key={emp.id} setIsModalOpen={setIsEditModalOpen} onEdit={handleEditEmployee} employee={emp} />
+            <EmployeeCard
+              key={emp.id}
+              setIsModalOpen={setIsEditModalOpen}
+              onEdit={handleEditEmployee}
+              onDelete={handleDeleteEmployee}
+              isDeleting={deleteEmployee.isPending && deleteEmployee.variables === emp.id}
+              employee={emp}
+            />
           ))
         )}
       </div>

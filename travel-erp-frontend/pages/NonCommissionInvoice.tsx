@@ -1,49 +1,12 @@
-import React, { useState, useEffect } from 'react'
 import { Coins } from 'lucide-react'
 import TitleCard from '../components/common/TitleCard'
 import NonCommissionForm from '../components/forms/NonCommissionForm'
-import { api } from '../lib/api'
+import { useClients } from '../hooks/useClients'
+import { useEmployees } from '../hooks/useEmployees'
 
 export default function NonCommissionInvoice() {
-  const [loading, setIsLoading] = useState(false)
-  const [employeesList, setEmployeesList] = useState<any[]>([])
-  const [clientsList, setClientsList] = useState<any[]>([])
-
-  const fetchEmployees = async () => {
-    setIsLoading(true)
-    try {
-      const { data } = await api.get('/employees')
-      if (data.success) {
-        setEmployeesList(data.data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch employees:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchEmployees()
-  }, [])
-
-  const fetchClients = async () => {
-    setIsLoading(true)
-    try {
-      const { data } = await api.get('/clients')
-      if (data.success) {
-        setClientsList(data.data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch clients:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchClients()
-  }, [])
+  const { data: employeesList = [] } = useEmployees()
+  const { data: clientsList = [] } = useClients()
 
   return (
     <div id="non-commission-container" className="flex-1 p-8 bg-slate-50 overflow-y-auto space-y-6">

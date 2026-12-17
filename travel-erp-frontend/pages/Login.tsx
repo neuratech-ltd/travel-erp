@@ -1,38 +1,30 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import { useForm } from 'react-hook-form'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
-import { api } from '../lib/api'
+import { useLogin, type LoginInput } from '../hooks/useAuth'
+import { getApiErrorMessage } from '../hooks/apiResponse'
 import { paths } from '../routes/paths'
 import logo from '../assets/logo.png'
 
 const Login = () => {
   const navigate = useNavigate()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const login = useLogin()
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginInput>()
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const onSubmit = async (values: LoginInput) => {
     setErrorMessage('')
-    setIsSubmitting(true)
-
     try {
-      await api.post('/auth/login', {
-        email,
-        password,
-      })
+      await login.mutateAsync(values)
       navigate(paths.dashboard)
     } catch (error) {
-      if (axios.isAxiosError<{ message?: string }>(error)) {
-        setErrorMessage(error.response?.data?.message || 'Unable to sign in')
-      } else {
-        setErrorMessage('Unable to sign in. Please try again.')
-      }
-    } finally {
-      setIsSubmitting(false)
+      setErrorMessage(getApiErrorMessage(error, 'Unable to sign in. Please try again.'))
     }
   }
 
@@ -45,23 +37,24 @@ const Login = () => {
           <p className="mt-2 text-sm text-slate-500">Sign in to your Welcare Trip ERP account</p>
         </div>
 
-        <form className="space-y-5" onSubmit={handleSubmit}>
+        <form className="space-y-5" onSubmit={handleSubmit(onSubmit)} noValidate>
           <div className="space-y-2">
             <label htmlFor="email" className="text-sm font-medium text-slate-700">
               Email address
             </label>
             <Input
               id="email"
-              name="email"
               type="email"
               autoComplete="email"
               placeholder="you@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
+              {...register('email', {
+                required: 'Email is required.',
+                pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address.' },
+              })}
               aria-required="true"
               className="h-10"
             />
+            {errors.email && <p className="text-sm text-red-600">{errors.email.message}</p>}
           </div>
 
           <div className="space-y-2">
@@ -75,16 +68,14 @@ const Login = () => {
             </div>
             <Input
               id="password"
-              name="password"
               type="password"
               autoComplete="current-password"
               placeholder="Enter your password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
+              {...register('password', { required: 'Password is required.' })}
               aria-required="true"
               className="h-10"
             />
+            {errors.password && <p className="text-sm text-red-600">{errors.password.message}</p>}
           </div>
 
           {errorMessage && (

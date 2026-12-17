@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Activity, Award, Clock, TrendingUp, UserCheck } from 'lucide-react'
 import { Invoice } from '../types'
 import ReportCard from '../components/dashboard/ReportCard'
 import RhcMeter from '../components/dashboard/RhcMeter'
-import { api } from '../lib/api'
+import { useInvoices } from '../hooks/useInvoices'
+import { useAllIurImports } from '../hooks/useIurImports'
+import { useSalesReports } from '../hooks/useSalesReports'
 
 type DashboardRow = {
   id: string
@@ -18,27 +20,6 @@ type DashboardInvoice = Invoice & {
   vendor?: { name?: string; iataCode?: string }
   client?: { name?: string }
   billing?: { netTotal?: number; totalCost?: number; totalProfit?: number; discount?: number; extraFee?: number }
-}
-
-type IurImport = {
-  id: string
-  extractedData?: {
-    invoice?: {
-      clientPrice?: number | null
-      baseFare?: number | null
-    }
-    ticket?: {
-      baseAmount?: number | null
-    }
-  } | null
-}
-
-type IurImportsResponse = {
-  items: IurImport[]
-  pagination: {
-    total: number
-    totalPages: number
-  }
 }
 
 type IurMeterCache = {
@@ -107,8 +88,12 @@ function writeIurMeterCache(cache: IurMeterCache) {
 }
 
 export default function DashboardOverview() {
-  const [rows, setRows] = useState<DashboardRow[]>([])
-  const [invoices, setInvoices] = useState<DashboardInvoice[]>([])
+  const salesQuery = useSalesReports()
+  const invoiceQuery = useInvoices()
+  const iurQuery = useAllIurImports()
+  const rows: DashboardRow[] = salesQuery.data ?? []
+  const invoices = (invoiceQuery.data ?? []) as DashboardInvoice[]
+  const imports = iurQuery.data ?? []
   const [iurMeter, setIurMeter] = useState(() => {
     const cached = readIurMeterCache()
     return {
@@ -116,57 +101,37 @@ export default function DashboardOverview() {
       lastUpdated: cached ? new Date(cached.lastUpdated) : null,
     }
   })
-  const [isLoading, setIsLoading] = useState(true)
+  const isLoading = salesQuery.isLoading || invoiceQuery.isLoading || iurQuery.isLoading
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [dashboardError, setDashboardError] = useState('')
-
-  const loadDashboardData = useCallback(async () => {
-    setDashboardError('')
-    try {
-      const [salesResponse, invoiceResponse, iurResponse] = await Promise.all([
-        api.get('/sales-reports'),
-        api.get('/invoices'),
-        api.get<IurImportsResponse>('/iur/imports?page=1&limit=100'),
-      ])
-      if (salesResponse.data.success) setRows(salesResponse.data.data)
-      const invoiceData = invoiceResponse.data
-      setInvoices(invoiceData.success ? invoiceData.data : Array.isArray(invoiceData) ? invoiceData : [])
-      const firstIurPage = iurResponse.data
-      const remainingPages = await Promise.all(
-        Array.from({ length: Math.max(firstIurPage.pagination.totalPages - 1, 0) }, (_, index) =>
-          api.get<IurImportsResponse>(`/iur/imports?page=${index + 2}&limit=100`),
-        ),
-      )
-      const iurPages = [firstIurPage, ...remainingPages.map((response) => response.data)]
-      const imports = iurPages.flatMap((page) => page.items)
-      const latestImport = imports[0]
-      const dataKey = `${firstIurPage.pagination.total}:${latestImport?.id ?? 'empty'}`
-      const usage = imports.reduce((sum, item) => {
-        const invoice = item.extractedData?.invoice
-        const ticket = item.extractedData?.ticket
-        return sum + (invoice?.clientPrice ?? invoice?.baseFare ?? ticket?.baseAmount ?? 0)
-      }, 0)
-      const cached = readIurMeterCache()
-
-      if (!cached || cached.dataKey !== dataKey) {
-        const updatedAt = new Date()
-        setIurMeter({ usage, lastUpdated: updatedAt })
-        writeIurMeterCache({ usage, dataKey, lastUpdated: updatedAt.toISOString() })
-      }
-    } catch (error) {
-      console.error('Failed to load dashboard data', error)
-      setDashboardError('Could not update dashboard data. Please try again.')
-    }
-  }, [])
+  const dashboardError = salesQuery.isError || invoiceQuery.isError || iurQuery.isError
+    ? 'Could not update dashboard data. Please try again.'
+    : ''
 
   useEffect(() => {
-    loadDashboardData().finally(() => setIsLoading(false))
-  }, [loadDashboardData])
+    if (!iurQuery.isSuccess) return
+    const latestImport = imports[0]
+    const dataKey = `${imports.length}:${latestImport?.id ?? 'empty'}`
+    const usage = imports.reduce((sum, item) => {
+      const invoice = item.extractedData?.invoice
+      const ticket = item.extractedData?.ticket
+      const clientPrice = typeof invoice?.clientPrice === 'number' ? invoice.clientPrice : 0
+      const baseFare = typeof invoice?.baseFare === 'number' ? invoice.baseFare : 0
+      const baseAmount = typeof ticket?.baseAmount === 'number' ? ticket.baseAmount : 0
+      return sum + (clientPrice || baseFare || baseAmount)
+    }, 0)
+    const cached = readIurMeterCache()
+
+    if (!cached || cached.dataKey !== dataKey) {
+      const updatedAt = new Date()
+      setIurMeter({ usage, lastUpdated: updatedAt })
+      writeIurMeterCache({ usage, dataKey, lastUpdated: updatedAt.toISOString() })
+    }
+  }, [imports, iurQuery.isSuccess])
 
   const requestBalanceUpdate = async () => {
     setIsRefreshing(true)
     try {
-      await loadDashboardData()
+      await Promise.all([salesQuery.refetch(), invoiceQuery.refetch(), iurQuery.refetch()])
     } finally {
       setIsRefreshing(false)
     }

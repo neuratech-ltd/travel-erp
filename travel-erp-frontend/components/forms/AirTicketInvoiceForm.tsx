@@ -3,12 +3,17 @@ import { Controller, useForm, useFieldArray, useWatch } from 'react-hook-form'
 import { User, Calendar, DollarSign, Save, Plus, Trash2 } from 'lucide-react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
 import SuccessPopup from '../common/SuccessPopup'
-import { api } from '../../lib/api'
 import { IurSuggestionOptions, IurSuggestionStatus, useIurSuggestions } from './IurSuggestions'
+import { useCreateAirTicketInvoice } from '../../hooks/useInvoices'
+import { useIurImportByTicket } from '../../hooks/useIurImports'
+import {
+  calculatePassengerFinancials,
+  calculatePassengerRollups,
+} from '../../../backend/modules/invoice/invoice.calculations'
 
 interface AirTicketInvoiceFormProps {
-  employeesList: { id: number; name: string }[]
-  clientsList: { id: number; name: string }[]
+  employeesList: { id?: string; name: string }[]
+  clientsList: { id: string; name: string }[]
 }
 
 interface PassengerRow {
@@ -80,18 +85,21 @@ const computeRow = (p: PassengerRow) => {
   const discountGiven = Number(p.discountGiven) || 0
   const extraFee = Number(p.extraFee) || 0
 
-  const calculatedCommission = Number(((baseFare * commissionPct) / 100).toFixed(2))
-  const taxesCommissionAmount = Number(taxesCommission.toFixed(2))
-  const aitTaxAmount = Number(((baseFare * aitTax) / 100).toFixed(2))
-  const purchaseCost = Number((baseFare + taxesCommissionAmount + aitTaxAmount - calculatedCommission).toFixed(2))
-  const netCommission = Number((calculatedCommission - extraFee).toFixed(2))
-  const profit = Number((clientPrice - purchaseCost - discountGiven + extraFee).toFixed(2))
-
-  return { calculatedCommission, purchaseCost, netCommission, profit }
+  return calculatePassengerFinancials({
+    baseFare,
+    taxesCommission,
+    aitTaxPct: aitTax,
+    commissionPct,
+    clientPrice,
+    discount: discountGiven,
+    extraFee,
+  })
 }
 
 const AirTicketInvoiceForm = ({ employeesList, clientsList }: AirTicketInvoiceFormProps) => {
   const iur = useIurSuggestions()
+  const createInvoiceMutation = useCreateAirTicketInvoice()
+  const iurLookup = useIurImportByTicket()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [successOpen, setSuccessOpen] = React.useState(false)
   const [successDetail, setSuccessDetail] = React.useState('')
@@ -128,17 +136,22 @@ const AirTicketInvoiceForm = ({ employeesList, clientsList }: AirTicketInvoiceFo
 
   const totals = useMemo(() => {
     const rows = watchedPassengers ?? []
-    return rows.reduce(
-      (acc, p) => {
-        const { purchaseCost, profit } = computeRow(p)
-        return {
-          clientPrice: acc.clientPrice + (Number(p.clientPrice) || 0),
-          purchaseCost: acc.purchaseCost + purchaseCost,
-          profit: acc.profit + profit,
-        }
-      },
-      { clientPrice: 0, purchaseCost: 0, profit: 0 },
+    const rollups = calculatePassengerRollups(
+      rows.map((passenger) => ({
+        ...computeRow(passenger),
+        baseFare: Number(passenger.baseFare) || 0,
+        taxesCommission: Number(passenger.taxesCommission) || 0,
+        aitTax: Number(passenger.aitTax) || 0,
+        clientPrice: Number(passenger.clientPrice) || 0,
+        discount: Number(passenger.discountGiven) || 0,
+        extraFee: Number(passenger.extraFee) || 0,
+      })),
     )
+    return {
+      clientPrice: rollups.totalClientPrice,
+      purchaseCost: rollups.totalPurchaseCost,
+      profit: rollups.totalProfit,
+    }
   }, [watchedPassengers])
 
   const loadIurForTicket = async (ticketNumber: string, passengerIndex: number) => {
@@ -148,7 +161,7 @@ const AirTicketInvoiceForm = ({ employeesList, clientsList }: AirTicketInvoiceFo
     setIurMessage('')
 
     try {
-      const { data: imported } = await api.get(`/iur/imports/by-ticket/${encodeURIComponent(ticketNumber.trim())}`)
+      const imported = await iurLookup.mutateAsync(ticketNumber)
       const invoice = imported?.extractedData?.invoice
       const passenger = imported?.extractedData?.passenger
       const ticket = imported?.extractedData?.ticket
@@ -258,15 +271,6 @@ const AirTicketInvoiceForm = ({ employeesList, clientsList }: AirTicketInvoiceFo
     }
   }
 
-  const createInvoice = async (invoiceData: any) => {
-    const { data } = await api.post('/invoices/air-ticket', invoiceData)
-    if (!data.success) {
-      throw new Error(data.message || 'Failed to create invoice')
-    }
-
-    return data
-  }
-
   const onSubmit = async (values: FormValues) => {
     setIsSubmitting(true)
     setServerError('')
@@ -304,9 +308,13 @@ const AirTicketInvoiceForm = ({ employeesList, clientsList }: AirTicketInvoiceFo
     }
 
     try {
-      const result = await createInvoice(invoiceData)
+      const result = await createInvoiceMutation.mutateAsync(invoiceData)
+      const savedProfit = result.totalProfit
+      if (typeof savedProfit !== 'number' || !Number.isFinite(savedProfit)) {
+        throw new Error('Invoice response did not include the saved total profit')
+      }
       setSuccessDetail(
-        `Invoice ${result.data?.invoiceNo} saved with ৳${totals.profit.toFixed(2)} total profit across ${values.passengers.length} passenger(s).`,
+        `Invoice ${result.invoiceNo} saved with ৳${savedProfit.toFixed(2)} total profit across ${values.passengers.length} passenger(s).`,
       )
       setSuccessOpen(true)
       reset({
@@ -370,15 +378,15 @@ const AirTicketInvoiceForm = ({ employeesList, clientsList }: AirTicketInvoiceFo
                 <Combobox
                   items={clientsList}
                   value={selectedItem}
-                  onValueChange={(item: { id: number; name: string } | null) => field.onChange(item?.name ?? '')}
-                  itemToStringValue={(item: { id: number; name: string } | null) => item?.name ?? ''}
-                  itemToStringLabel={(item: { id: number; name: string } | null) => item?.name ?? ''}
+                  onValueChange={(item: { id: string; name: string } | null) => field.onChange(item?.name ?? '')}
+                  itemToStringValue={(item: { id: string; name: string } | null) => item?.name ?? ''}
+                  itemToStringLabel={(item: { id: string; name: string } | null) => item?.name ?? ''}
                 >
                   <ComboboxInput placeholder="Select a client" onBlur={field.onBlur} />
                   <ComboboxContent>
                     <ComboboxEmpty>No items found.</ComboboxEmpty>
                     <ComboboxList>
-                      {(item: { id: number; name: string }) => (
+                      {(item: { id: string; name: string }) => (
                         <ComboboxItem key={item.id} value={item}>
                           {item.name}
                         </ComboboxItem>

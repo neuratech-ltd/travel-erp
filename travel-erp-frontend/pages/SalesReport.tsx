@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FileSpreadsheet, Printer, Download, Search, Building, MapPin, Info, RefreshCw, FileText, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Invoice, SalesReportRow } from '../types'
-import { api } from '../lib/api'
+import { Invoice } from '../types'
+import { useInvoices } from '../hooks/useInvoices'
+import { useSalesReports } from '../hooks/useSalesReports'
 import InvoicePdfModal from '../components/invoice/InvoicePdfModal'
 import SalesReportPdfModal from '../components/invoice/SalesReportPdfModal'
 
@@ -56,11 +57,13 @@ const toCsvValue = (value: string | number) => {
 }
 
 export default function SalesReport() {
-  const [rows, setRows] = useState<SalesReportRow[]>([])
-  const [invoices, setInvoices] = useState<Invoice[]>([])
+  const salesQuery = useSalesReports()
+  const invoicesQuery = useInvoices()
+  const rows = salesQuery.data ?? []
+  const invoices = invoicesQuery.data ?? []
   const [pdfInvoice, setPdfInvoice] = useState<Invoice | null>(null)
   const [reportPdfOpen, setReportPdfOpen] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
+  const isLoading = salesQuery.isLoading || invoicesQuery.isLoading
   const [searchQuery, setSearchQuery] = useState('')
   const [monthFilter, setMonthFilter] = useState('All')
   const [yearFilter, setYearFilter] = useState('All')
@@ -70,23 +73,7 @@ export default function SalesReport() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
 
-  const fetchRows = async () => {
-    setIsLoading(true)
-    try {
-      const [salesResponse, invoicesResponse] = await Promise.all([api.get('/sales-reports'), api.get('/invoices')])
-      if (salesResponse.data.success) setRows(salesResponse.data.data)
-      const invoiceData = invoicesResponse.data
-      setInvoices(invoiceData.success ? invoiceData.data : Array.isArray(invoiceData) ? invoiceData : [])
-    } catch (error) {
-      console.error('Failed to load sales report data', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchRows()
-  }, [])
+  const refreshRows = () => Promise.all([salesQuery.refetch(), invoicesQuery.refetch()])
 
   const invoiceByNumber = useMemo(() => new Map(invoices.map((invoice) => [invoice.invoiceNo, invoice])), [invoices])
 
@@ -301,6 +288,9 @@ export default function SalesReport() {
       id="sales-report-container"
       className="flex-1 p-6 bg-slate-100 overflow-y-auto space-y-6 print:p-0 print:bg-white print:overflow-visible"
     >
+      {(salesQuery.isError || invoicesQuery.isError) && (
+        <p className="text-sm text-rose-700" role="alert">Unable to load sales report data.</p>
+      )}
       <div
         id="report-controls"
         className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4 print:hidden"
@@ -334,7 +324,7 @@ export default function SalesReport() {
               EXPORT CSV
             </button>
             <button
-              onClick={fetchRows}
+              onClick={() => void refreshRows()}
               className="p-2 text-slate-500 hover:text-emerald-600 rounded-lg bg-slate-50 hover:bg-slate-100 cursor-pointer"
               title="Refresh spreadsheet"
             >

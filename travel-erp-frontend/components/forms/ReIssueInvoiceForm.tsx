@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { Calendar, DollarSign, Plus, Save, Trash2 } from 'lucide-react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
 import SuccessPopup from '../common/SuccessPopup'
-import { api } from '../../lib/api'
 import { IurSuggestionOptions, IurSuggestionStatus, useIurSuggestions } from './IurSuggestions'
+import { useCreateReissueInvoice } from '../../hooks/useInvoices'
+import { useIurImportByTicket } from '../../hooks/useIurImports'
+import { getApiErrorMessage } from '../../hooks/apiResponse'
+import { calculateReissueInvoiceFinancials } from '../../../backend/modules/invoice/invoice.calculations'
 
 interface ReIssueInvoiceFormProps {
-  employeesList: { id: number; name: string }[]
-  clientsList: { id: number; name: string }[]
+  employeesList: { id?: string; name: string }[]
+  clientsList: { id: string; name: string }[]
   invoiceNo?: string
   salesDate?: string
   dueDate?: string
@@ -25,6 +29,9 @@ interface ReIssueInvoiceFormProps {
 
 const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormProps) => {
   const iur = useIurSuggestions()
+  const createInvoiceMutation = useCreateReissueInvoice()
+  const iurLookup = useIurImportByTicket()
+  const { register, handleSubmit: validateForm } = useForm<Record<string, string>>()
   const [passengers, setPassengers] = useState([
     { passengerName: '', ticketNo: '', pnr: '', route: '', penalties: 0, fareDifference: 0, taxDifference: 0 },
   ])
@@ -51,7 +58,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     setLoadingIur(true)
     setIurMessage('')
     try {
-      const { data: imported } = await api.get(`/iur/imports/by-ticket/${encodeURIComponent(ticketNumber.trim())}`)
+      const imported = await iurLookup.mutateAsync(ticketNumber)
       const invoice = imported?.extractedData?.invoice
       const passenger = imported?.extractedData?.passenger
       const ticket = imported?.extractedData?.ticket
@@ -95,7 +102,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
       if (invoice?.extraFee !== null && invoice?.extraFee !== undefined) setExtraFee(Number(invoice.extraFee) || 0)
       if (invoice?.discount !== null && invoice?.discount !== undefined) setDiscount(Number(invoice.discount) || 0)
     } catch (error) {
-      setIurMessage(error instanceof Error ? error.message : 'Unable to load IUR data')
+      setIurMessage(getApiErrorMessage(error, 'Unable to load IUR data'))
     } finally {
       setLoadingIur(false)
     }
@@ -108,24 +115,10 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     return String(value).trim()
   }
 
-  const totals = useMemo(() => {
-    const purchasePrice = passengers.reduce(
-      (total, passenger) => total + passenger.penalties + passenger.fareDifference + passenger.taxDifference,
-      0,
-    )
-    const clientPrice = purchasePrice + extraFee - discount
-    return { purchasePrice, clientPrice, profit: clientPrice - purchasePrice }
-  }, [discount, extraFee, passengers])
-
-  const createInvoice = async (invoiceData: any) => {
-    const { data } = await api.post('/invoices/reissue', invoiceData)
-
-    if (!data.success) {
-      throw new Error(data.message || 'Failed to create invoice')
-    }
-
-    return data
-  }
+  const totals = useMemo(
+    () => calculateReissueInvoiceFinancials(passengers, extraFee, discount),
+    [discount, extraFee, passengers],
+  )
 
   useEffect(() => {
     if (!successOpen) {
@@ -136,7 +129,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     return () => window.clearTimeout(timeout)
   }, [successOpen])
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const submitForm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const ticketNumbers = passengers.map((passenger) => passenger.ticketNo.trim()).filter(Boolean)
     if (new Set(ticketNumbers).size !== ticketNumbers.length) {
@@ -147,14 +140,15 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     setValidationError('')
     setIsSubmitting(true)
 
-    const formData = new FormData(e.currentTarget)
+    const form = e.currentTarget
+    const formData = new FormData(form)
 
     const invoiceData = {
       clientName: toStringValue(formData.get('clientName')),
       salesBy: toStringValue(formData.get('salesBy')),
       salesDate: toStringValue(formData.get('salesDate')),
       dueDate: toStringValue(formData.get('dueDate')),
-      passengers: passengers.map((passenger, index) => ({
+      passengers: passengers.map((passenger) => ({
         paxName: passenger.passengerName,
         ticketNo: passenger.ticketNo,
         pnr: passenger.pnr,
@@ -162,14 +156,6 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         penalties: passenger.penalties,
         fareDifference: passenger.fareDifference,
         taxDifference: passenger.taxDifference,
-        baseFare: passenger.penalties + passenger.fareDifference + passenger.taxDifference,
-        clientPrice:
-          passenger.penalties +
-          passenger.fareDifference +
-          passenger.taxDifference +
-          (index === 0 ? extraFee - discount : 0),
-        extraFee: index === 0 ? extraFee : 0,
-        discount: index === 0 ? discount : 0,
       })),
       extraFee,
       discount,
@@ -179,10 +165,14 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     }
 
     try {
-      const result = await createInvoice(invoiceData)
-      setSuccessDetail(`Invoice ${result.data?.invoiceNo} saved with ৳${totals.clientPrice.toFixed(2)} total value.`)
+      const result = await createInvoiceMutation.mutateAsync(invoiceData)
+      const savedClientPrice = result.totalClientPrice
+      if (typeof savedClientPrice !== 'number' || !Number.isFinite(savedClientPrice)) {
+        throw new Error('Invoice response did not include the saved total value')
+      }
+      setSuccessDetail(`Invoice ${result.invoiceNo} saved with ৳${savedClientPrice.toFixed(2)} total value.`)
       setSuccessOpen(true)
-      e.currentTarget.reset()
+      form.reset()
       setPassengers([
         { passengerName: '', ticketNo: '', pnr: '', route: '', penalties: 0, fareDifference: 0, taxDifference: 0 },
       ])
@@ -191,13 +181,21 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
       setValidationError('')
     } catch (error) {
       console.error('Error creating invoice:', error)
+      setValidationError(getApiErrorMessage(error, 'Failed to save invoice.'))
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const handleSubmit = validateForm(
+    (_values, event) => {
+      if (event) void submitForm(event as React.FormEvent<HTMLFormElement>)
+    },
+    () => setValidationError('Please complete all required fields.'),
+  )
+
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+    <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
       <IurSuggestionStatus error={iur.error} />
       {iurMessage && <p className="text-xs text-slate-500" role="status">{loadingIur ? 'Loading IUR data...' : iurMessage}</p>}
       <IurSuggestionOptions id={iur.listId('passengerName')} values={iur.values('passengerName')} />
@@ -218,7 +216,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         <div>
           <label className="block text-slate-500 font-bold mb-1">Search Client *</label>
           <Combobox items={clientsList}>
-            <ComboboxInput name="clientName" placeholder="Select a client" />
+            <ComboboxInput {...register('clientName', { required: 'Client is required.' })} placeholder="Select a client" />
             <ComboboxContent>
               <ComboboxEmpty>No items found.</ComboboxEmpty>
               <ComboboxList>
@@ -234,7 +232,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         <div>
           <label className="block text-slate-500 font-bold mb-1">Sales By</label>
           <select
-            name="salesBy"
+            {...register('salesBy')}
             // value={salesBy}
             // onChange={(e) => setSalesBy(e.target.value)}
             className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
@@ -250,7 +248,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         <div>
           <label className="block text-slate-500 font-bold mb-1">Sales Date</label>
           <input
-            name="salesDate"
+            {...register('salesDate')}
             type="date"
             // value={salesDate}
             // onChange={(e) => setSalesDate(e.target.value)}
@@ -260,7 +258,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         <div>
           <label className="block text-slate-500 font-bold mb-1">Due Date</label>
           <input
-            name="dueDate"
+            {...register('dueDate')}
             type="date"
             // value={dueDate}
             // onChange={(e) => setDueDate(e.target.value)}
@@ -291,14 +289,21 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
               {(['passengerName', 'ticketNo', 'pnr', 'route'] as const).map((field) => (
                 <div key={field}>
+                  {(() => {
+                    const fieldRegistration = register(`passengers.${index}.${field}`, {
+                      required: `${field === 'passengerName' ? 'Passenger name' : field.toUpperCase()} is required.`,
+                    })
+                    return (
+                      <>
                   <label className="block text-slate-500 font-bold mb-1">
                     {field === 'passengerName' ? 'Passenger Name *' : field.toUpperCase()}
                   </label>
                   <input
                     list={iur.listId(field)}
                     value={passenger[field]}
-                    required
+                    {...fieldRegistration}
                     onChange={(event) =>
+                      (fieldRegistration.onChange(event),
                       field === 'ticketNo'
                         ? (setPassengers(
                             passengers.map((row, rowIndex) =>
@@ -310,10 +315,13 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
                             passengers.map((row, rowIndex) =>
                               rowIndex === index ? { ...row, [field]: event.target.value } : row,
                             ),
-                          )
+                          ))
                     }
                     className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
                   />
+                      </>
+                    )
+                  })()}
                 </div>
               ))}
               {(['penalties', 'fareDifference', 'taxDifference'] as const).map((field) => (
@@ -334,7 +342,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
                 </div>
               ))}
               <div className="bg-slate-100 rounded-lg p-2 flex items-center font-bold text-slate-600">
-                Purchase: ৳{(passenger.penalties + passenger.fareDifference + passenger.taxDifference).toFixed(2)}
+                Purchase: ৳{totals.passengerFinancials[index]?.purchaseCost.toFixed(2)}
               </div>
             </div>
           </div>
@@ -365,7 +373,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
             <label className="block text-slate-500 font-bold mb-1">Total Purchase Price</label>
             <input
               type="number"
-              value={totals.purchasePrice}
+              value={totals.totalPurchaseCost}
               readOnly
               className="w-full border border-slate-200 rounded-lg p-2 bg-slate-100 text-slate-600 outline-none font-bold"
             />
@@ -373,7 +381,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
           <div>
             <label className="block text-slate-500 font-bold mb-1">Client Reissue Markup (Extra Fee)</label>
             <input
-              name="extraFee"
+              {...register('extraFee')}
               type="number"
               list={iur.listId('extraFee')}
               onChange={(e) => setExtraFee(Number(e.target.value) || 0)}
@@ -383,7 +391,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
           <div>
             <label className="block text-slate-500 font-bold mb-1">Reissue Discount</label>
             <input
-              name="discount"
+              {...register('discount')}
               type="number"
               list={iur.listId('discount')}
               onChange={(e) => setDiscount(Number(e.target.value) || 0)}
@@ -392,7 +400,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
           </div>
           <div className="bg-blue-50 border border-blue-100 rounded-lg p-2 flex flex-col justify-center">
             <span className="block text-4xs font-bold text-blue-500 uppercase">Reissue Net Profit</span>
-            <span className="text-sm font-black text-blue-700">৳{totals.profit.toFixed(2)}</span>
+            <span className="text-sm font-black text-blue-700">৳{totals.totalProfit.toFixed(2)}</span>
           </div>
         </div>
       </div>
@@ -405,7 +413,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
           <div>
             <label className="block text-slate-500 font-bold mb-1">Airline</label>
             <select
-              name="airline"
+              {...register('airline')}
               className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
             >
               <option>Emirates</option>
@@ -419,23 +427,21 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
             <label className="block text-slate-500 font-bold mb-1">Route / Sector *</label>
             <input
               type="text"
-              name="route"
+              {...register('route', { required: 'Route is required.' })}
               list={iur.listId('route')}
               // onChange={(e) => setRoute(e.target.value)}
               className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
-              required
             />
           </div>
           <div>
             <label className="block text-slate-500 font-bold mb-1">PNR *</label>
             <input
               type="text"
-              name="pnr"
+              {...register('pnr', { required: 'PNR is required.' })}
               list={iur.listId('pnr')}
               // value={pnr}
               // onChange={(e) => setPnr(e.target.value)}
               className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 uppercase outline-none"
-              required
             />
           </div>
         </div>

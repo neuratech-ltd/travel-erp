@@ -58,4 +58,18 @@ const updateClient = async (id: string, clientData: Partial<Client>) => {
   }
 };
 
-export { getAllClients, getClientById, createClient, updateClient };
+const deleteClient = async (id: string) => {
+  const client = await prisma.client.findUnique({ where: { id }, select: { id: true } });
+  if (!client) return { deleted: false, reason: "not-found" } as const;
+
+  const invoice = await prisma.invoice.findFirst({
+    where: { clientId: id },
+    select: { id: true },
+  });
+  if (invoice) return { deleted: false, reason: "has-invoices" } as const;
+
+  await prisma.client.delete({ where: { id } });
+  return { deleted: true } as const;
+};
+
+export { getAllClients, getClientById, createClient, updateClient, deleteClient };

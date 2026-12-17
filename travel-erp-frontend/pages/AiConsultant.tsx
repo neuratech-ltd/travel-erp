@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Sparkles, Send, Bot, User, CornerDownRight, Check, AlertCircle } from 'lucide-react'
-import { api } from '../lib/api'
+import { useAiChat } from '../hooks/useAiChat'
 
 interface Message {
   id: string
@@ -17,7 +17,8 @@ export default function AiConsultant() {
     },
   ])
   const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
+  const chatMutation = useAiChat()
+  const loading = chatMutation.isPending
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const quickPrompts = [
@@ -50,33 +51,26 @@ export default function AiConsultant() {
     const userMsg: Message = { id: String(Date.now()), sender: 'user', text: textToSend }
     setMessages((prev) => [...prev, userMsg])
     setInput('')
-    setLoading(true)
-
     try {
-      const { data } = await api.post('/ai/chat', { message: textToSend })
-      if (data.success && data.text) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: String(Date.now() + 1),
-            sender: 'ai',
-            text: data.text,
-          },
-        ])
-      } else {
-        throw new Error(data.message || 'Failed to generate response')
-      }
-    } catch (e: any) {
+      const response = await chatMutation.mutateAsync(textToSend)
       setMessages((prev) => [
         ...prev,
         {
           id: String(Date.now() + 1),
           sender: 'ai',
-          text: `Error: ${e.message}. Please verify that GEMINI_API_KEY is configured correctly under Secrets in your AI Studio settings.`,
+          text: response,
         },
       ])
-    } finally {
-      setLoading(false)
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to generate response'
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: String(Date.now() + 1),
+          sender: 'ai',
+          text: `Error: ${errorMessage}. Please verify that GEMINI_API_KEY is configured correctly under Secrets in your AI Studio settings.`,
+        },
+      ])
     }
   }
 

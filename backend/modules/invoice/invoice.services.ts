@@ -2,6 +2,16 @@ import { prisma } from "../../lib/prisma.js";
 import { InvoiceStatus, InvoiceType } from "@prisma/client";
 import { generateInvoiceNo } from "./invoice-number.js";
 import {
+  calculateHotelVisaFinancials,
+  calculatePassengerFinancials,
+  calculatePassengerRollups,
+  calculateReissueInvoiceFinancials,
+  calculateRefundAdjustedTotals,
+  calculateRefundLedgerTotals,
+  calculateReissueFinancials,
+  calculateTourPackageFinancials,
+} from "./invoice.calculations.js";
+import {
   assertTicketNumbersUnique,
   assertValidPnr,
   assertPnrsUnique,
@@ -58,6 +68,9 @@ interface PassengerInput {
   clientPrice: NumericLike;
   discount?: NumericLike;
   extraFee?: NumericLike;
+  penalties?: NumericLike;
+  fareDifference?: NumericLike;
+  taxDifference?: NumericLike;
 }
 
 interface AirTicketInputs extends BaseInvoiceInputs {
@@ -70,12 +83,19 @@ interface NonCommissionInputs extends BaseInvoiceInputs {
   passengers: PassengerInput[];
 }
 
+interface ReissuePassengerInput extends Omit<PassengerInput, "baseFare" | "clientPrice"> {
+  baseFare?: NumericLike;
+  clientPrice?: NumericLike;
+}
+
 interface ReissueInputs extends BaseInvoiceInputs {
   airline?: string;
-  passengers: PassengerInput[];
+  passengers: ReissuePassengerInput[];
   penalties?: NumericLike;
   fareDifference?: NumericLike;
   taxDifference?: NumericLike;
+  extraFee?: NumericLike;
+  discount?: NumericLike;
 }
 
 interface HotelVisaInputs extends BaseInvoiceInputs {
@@ -355,34 +375,42 @@ const buildCoreInvoiceData = async (
 // ---------------------------------------------------------------
 // PASSENGER RECORD BUILDER + ROLLUPS
 // ---------------------------------------------------------------
-const buildPassengerRecord = (p: PassengerInput) => {
+export const buildPassengerRecord = (
+  p: PassengerInput,
+  financialMode: "standard" | "non-commission" | "reissue" = "standard",
+) => {
   assertValidPnr(p.pnr);
 
-  const baseFare = toNumber(p.baseFare);
+  const reissueFinancials =
+    financialMode === "reissue"
+      ? calculateReissueFinancials({
+          penalties: toNumber(p.penalties),
+          fareDifference: toNumber(p.fareDifference),
+          taxDifference: toNumber(p.taxDifference),
+          extraFee: toNumber(p.extraFee),
+          discount: toNumber(p.discount),
+        })
+      : undefined;
+  const baseFare = reissueFinancials?.baseFare ?? toNumber(p.baseFare);
   const taxesCommission = toNumber(p.taxesCommission);
   const aitTax = toNumber(p.aitTax);
   const commissionPct = toNumber(p.commissionPct);
-  const clientPrice = toNumber(p.clientPrice);
+  const clientPrice = reissueFinancials?.clientPrice ?? toNumber(p.clientPrice);
   const discount = toNumber(p.discount);
   const extraFee = toNumber(p.extraFee);
 
-  const calculatedCommission = Number(
-    ((baseFare * commissionPct) / 100).toFixed(2),
-  );
-  const taxesCommissionAmount = Number(taxesCommission.toFixed(2));
-  const aitTaxAmount = Number(((baseFare * aitTax) / 100).toFixed(2));
-  const purchaseCost = Number(
-    (
-      baseFare +
-      taxesCommissionAmount +
-      aitTaxAmount -
-      calculatedCommission
-    ).toFixed(2),
-  );
-  const netCommission = Number((calculatedCommission - extraFee).toFixed(2));
-  const profit = Number(
-    (clientPrice - purchaseCost - discount + extraFee).toFixed(2),
-  );
+  const financials =
+    reissueFinancials ??
+    calculatePassengerFinancials({
+      baseFare,
+      taxesCommission,
+      taxesCommissionIsPercentage: financialMode === "non-commission",
+      aitTaxPct: aitTax,
+      commissionPct,
+      clientPrice,
+      discount,
+      extraFee,
+    });
 
   return {
     paxName: p.paxName,
@@ -405,43 +433,15 @@ const buildPassengerRecord = (p: PassengerInput) => {
     taxesCommission,
     aitTax,
     commissionPct,
-    calculatedCommission,
-    purchaseCost,
-    netCommission,
+    calculatedCommission: financials.calculatedCommission,
+    purchaseCost: financials.purchaseCost,
+    netCommission: financials.netCommission,
     clientPrice,
     discount,
     extraFee,
-    profit,
+    profit: financials.profit,
   };
 };
-
-type PassengerRecord = ReturnType<typeof buildPassengerRecord>;
-
-const sumPassengerRollups = (passengers: PassengerRecord[]) =>
-  passengers.reduce(
-    (acc, p) => ({
-      totalBaseFare: acc.totalBaseFare + (p.baseFare ?? 0),
-      totalTaxesCommission: acc.totalTaxesCommission + (p.taxesCommission ?? 0),
-      totalAitTax: acc.totalAitTax + (p.aitTax ?? 0),
-      totalCommission: acc.totalCommission + (p.calculatedCommission ?? 0),
-      totalPurchaseCost: acc.totalPurchaseCost + (p.purchaseCost ?? 0),
-      totalClientPrice: acc.totalClientPrice + (p.clientPrice ?? 0),
-      totalDiscount: acc.totalDiscount + (p.discount ?? 0),
-      totalExtraFee: acc.totalExtraFee + (p.extraFee ?? 0),
-      totalProfit: acc.totalProfit + (p.profit ?? 0),
-    }),
-    {
-      totalBaseFare: 0,
-      totalTaxesCommission: 0,
-      totalAitTax: 0,
-      totalCommission: 0,
-      totalPurchaseCost: 0,
-      totalClientPrice: 0,
-      totalDiscount: 0,
-      totalExtraFee: 0,
-      totalProfit: 0,
-    },
-  );
 
 // ---------------------------------------------------------------
 // CREATE: AIR TICKET
@@ -456,8 +456,10 @@ export async function createAirTicketInvoice(data: AirTicketInputs) {
 
   await assertPnrsUnique(data.passengers.map((p) => p.pnr));
   await assertTicketNumbersUnique(data.passengers.map((p) => p.ticketNo ?? ""));
-  const passengers = data.passengers.map(buildPassengerRecord);
-  const totals = sumPassengerRollups(passengers);
+  const passengers = data.passengers.map((passenger) =>
+    buildPassengerRecord(passenger),
+  );
+  const totals = calculatePassengerRollups(passengers);
 
   return prisma.invoice.create({
     data: {
@@ -485,8 +487,10 @@ export async function createNonCommissionInvoice(data: NonCommissionInputs) {
 
   await assertPnrsUnique(data.passengers.map((p) => p.pnr));
   await assertTicketNumbersUnique(data.passengers.map((p) => p.ticketNo ?? ""));
-  const passengers = data.passengers.map(buildPassengerRecord);
-  const totals = sumPassengerRollups(passengers);
+  const passengers = data.passengers.map((passenger) =>
+    buildPassengerRecord(passenger, "non-commission"),
+  );
+  const totals = calculatePassengerRollups(passengers, true);
 
   return prisma.invoice.create({
     data: {
@@ -514,8 +518,28 @@ export async function createReissueInvoice(data: ReissueInputs) {
 
   await assertPnrsUnique(data.passengers.map((p) => p.pnr));
   await assertTicketNumbersUnique(data.passengers.map((p) => p.ticketNo ?? ""));
-  const passengers = data.passengers.map(buildPassengerRecord);
-  const totals = sumPassengerRollups(passengers);
+  const reissueFinancials = calculateReissueInvoiceFinancials(
+    data.passengers.map((passenger) => ({
+      penalties: toNumber(passenger.penalties),
+      fareDifference: toNumber(passenger.fareDifference),
+      taxDifference: toNumber(passenger.taxDifference),
+    })),
+    toNumber(data.extraFee ?? data.passengers[0]?.extraFee),
+    toNumber(data.discount ?? data.passengers[0]?.discount),
+  );
+  const passengers = data.passengers.map((passenger, index) =>
+    buildPassengerRecord(
+      {
+        ...passenger,
+        baseFare: passenger.baseFare ?? 0,
+        clientPrice: passenger.clientPrice ?? 0,
+        extraFee: reissueFinancials.passengerFinancials[index].extraFee,
+        discount: reissueFinancials.passengerFinancials[index].discount,
+      },
+      "reissue",
+    ),
+  );
+  const totals = calculatePassengerRollups(passengers);
 
   return prisma.invoice.create({
     data: {
@@ -546,39 +570,18 @@ export async function createHotelVisaInvoice(data: HotelVisaInputs) {
     costPrice: toNumber(service.costPrice),
     salePrice: toNumber(service.salePrice),
   }));
-  const hotelServiceCost = hotelServices.reduce(
-    (total, service) => total + (service.costPrice ?? 0),
-    0,
-  );
-  const hotelServiceSale = hotelServices.reduce(
-    (total, service) => total + (service.salePrice ?? 0),
-    0,
-  );
-  const purchasePriceValue = toNumber(
-    data.purchasePrice ??
-      (data.bookingType === "Hotel"
-        ? (hotelServices.length ? hotelServiceCost : toNumber(data.hotelCost)) *
-          Math.max(1, toNumber(data.nights, 1)) *
-          customerCount
-        : toNumber(data.visaCost)),
-  );
-
-  const clientPriceValue = toNumber(
-    data.clientPrice ??
-      (data.bookingType === "Hotel"
-        ? (hotelServices.length ? hotelServiceSale : toNumber(data.hotelSale)) *
-          Math.max(1, toNumber(data.nights, 1)) *
-          customerCount
-        : toNumber(data.visaSale)),
-  );
-
-  const profitValue = toNumber(
-    data.profit ??
-      clientPriceValue -
-        purchasePriceValue +
-        toNumber(data.extraFee) -
-        toNumber(data.discount),
-  );
+  const financials = calculateHotelVisaFinancials({
+    bookingType: data.bookingType,
+    hotelServices,
+    hotelCost: toNumber(data.hotelCost),
+    hotelSale: toNumber(data.hotelSale),
+    nights: toNumber(data.nights, 1),
+    customerCount,
+    visaCost: toNumber(data.visaCost),
+    visaSale: toNumber(data.visaSale),
+    discount: toNumber(data.discount),
+    extraFee: toNumber(data.extraFee),
+  });
 
   return prisma.invoice.create({
     data: {
@@ -587,9 +590,9 @@ export async function createHotelVisaInvoice(data: HotelVisaInputs) {
         ? [
             {
               paxName: data.paxName,
-              clientPrice: clientPriceValue,
-              purchaseCost: purchasePriceValue,
-              profit: profitValue,
+              clientPrice: financials.clientPrice,
+              purchaseCost: financials.purchaseCost,
+              profit: financials.profit,
               extraFee: toNumber(data.extraFee),
               discount: toNumber(data.discount),
               pnr: undefined,
@@ -605,9 +608,9 @@ export async function createHotelVisaInvoice(data: HotelVisaInputs) {
             },
           ]
         : undefined,
-      totalPurchaseCost: purchasePriceValue,
-      totalClientPrice: clientPriceValue,
-      totalProfit: profitValue,
+      totalPurchaseCost: financials.purchaseCost,
+      totalClientPrice: financials.clientPrice,
+      totalProfit: financials.profit,
       totalExtraFee: toNumber(data.extraFee),
       totalDiscount: toNumber(data.discount),
       hotelCustomerCount:
@@ -634,6 +637,33 @@ export async function createVisaInvoice(
 // ---------------------------------------------------------------
 export async function createTourPackageInvoice(data: TourPackageInputs) {
   const baseData = await buildCoreInvoiceData(data, InvoiceType.TOUR_PACKAGE);
+  const ticketSalePrice = toNumber(data.ticketInfo?.salePrice);
+  const ticketCostPrice = toNumber(data.ticketInfo?.costPrice);
+  const hotelSalePrice = toNumber(data.accommodation?.salePrice);
+  const hotelCostPrice = toNumber(data.accommodation?.costPrice);
+  const hotelNights = toNumber(data.accommodation?.nights, 1);
+  const visaSalePrice = toNumber(data.visaInfo?.salePrice);
+  const visaCostPrice = toNumber(data.visaInfo?.costPrice);
+  const transportSalePrice = toNumber(data.transport?.salePrice);
+  const transportCostPrice = toNumber(data.transport?.costPrice);
+  const discount = toNumber(data.billing?.discount);
+  const extraFee = toNumber(data.billing?.extraFee);
+  const agentCommission = toNumber(data.billing?.agentCommission);
+  const tourFinancials = calculateTourPackageFinancials({
+    ticketSalePrice,
+    ticketCostPrice,
+    hotelSalePrice,
+    hotelCostPrice,
+    hotelNights,
+    visaSalePrice,
+    visaCostPrice,
+    transportSalePrice,
+    transportCostPrice,
+    billingQty: toNumber(data.billing?.billingQty, 1),
+    discount,
+    extraFee,
+    agentCommission,
+  });
 
   const passportInfo = data.passportInfo
     ? {
@@ -657,9 +687,9 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
         journeyDate: toDate(data.ticketInfo.journeyDate),
         returnDate: toDate(data.ticketInfo.returnDate),
         airline: data.ticketInfo.airline,
-        salePrice: toNumber(data.ticketInfo.salePrice),
-        costPrice: toNumber(data.ticketInfo.costPrice),
-        profit: toNumber(data.ticketInfo.profit),
+        salePrice: ticketSalePrice,
+        costPrice: ticketCostPrice,
+        profit: tourFinancials.ticketProfit,
         vendor: data.ticketInfo.vendor,
       }
     : undefined;
@@ -674,10 +704,10 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
         nights:
           data.accommodation.nights === undefined
             ? undefined
-            : toNumber(data.accommodation.nights),
-        salePrice: toNumber(data.accommodation.salePrice),
-        costPrice: toNumber(data.accommodation.costPrice),
-        profit: toNumber(data.accommodation.profit),
+            : hotelNights,
+        salePrice: hotelSalePrice,
+        costPrice: hotelCostPrice,
+        profit: tourFinancials.accommodationProfit,
         vendor: data.accommodation.vendor,
       }
     : undefined;
@@ -691,9 +721,9 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
         toDate: toDate(data.transport.toDate),
         pickupTime: data.transport.pickupTime,
         dropoffTime: data.transport.dropoffTime,
-        salePrice: toNumber(data.transport.salePrice),
-        costPrice: toNumber(data.transport.costPrice),
-        profit: toNumber(data.transport.profit),
+        salePrice: transportSalePrice,
+        costPrice: transportCostPrice,
+        profit: tourFinancials.transportProfit,
         vendor: data.transport.vendor,
       }
     : undefined;
@@ -705,37 +735,26 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
         visaType: data.visaInfo.visaType,
         visaDeliveryDate: toDate(data.visaInfo.visaDeliveryDate),
         visaNo: data.visaInfo.visaNo,
-        salePrice: toNumber(data.visaInfo.salePrice),
-        costPrice: toNumber(data.visaInfo.costPrice),
-        profit: toNumber(data.visaInfo.profit),
+        salePrice: visaSalePrice,
+        costPrice: visaCostPrice,
+        profit: tourFinancials.visaProfit,
       }
     : undefined;
 
   const billing = data.billing
     ? {
-        unitPrice: toNumber(data.billing.unitPrice),
-        costPrice: toNumber(data.billing.costPrice),
-        billingQty:
-          data.billing.billingQty === undefined
-            ? undefined
-            : Math.trunc(toNumber(data.billing.billingQty, 1)),
-        discount: toNumber(data.billing.discount),
-        extraFee: toNumber(data.billing.extraFee),
-        totalCost: toNumber(data.billing.totalCost),
-        totalProfit: toNumber(data.billing.totalProfit),
-        subTotal: toNumber(data.billing.subTotal),
-        netTotal: toNumber(data.billing.netTotal),
-        agentCommission: toNumber(data.billing.agentCommission),
+        unitPrice: tourFinancials.packageRevenue,
+        costPrice: tourFinancials.packageCost,
+        billingQty: tourFinancials.billingQty,
+        discount,
+        extraFee,
+        totalCost: tourFinancials.billingTotalCost,
+        totalProfit: tourFinancials.billingTotalProfit,
+        subTotal: tourFinancials.billingSubtotal,
+        netTotal: tourFinancials.billingNetTotal,
+        agentCommission,
       }
     : undefined;
-
-  const purchasePrice = billing?.totalCost ?? billing?.costPrice;
-  const clientPrice = billing?.netTotal ?? billing?.subTotal;
-  const profit =
-    billing?.totalProfit ??
-    (clientPrice !== undefined && purchasePrice !== undefined
-      ? clientPrice - purchasePrice
-      : undefined);
 
   return prisma.invoice.create({
     data: {
@@ -747,10 +766,9 @@ export async function createTourPackageInvoice(data: TourPackageInputs) {
       transport,
       visaInfo,
       billing,
-      totalPurchaseCost:
-        purchasePrice === undefined ? 0 : toNumber(purchasePrice),
-      totalClientPrice: clientPrice === undefined ? 0 : toNumber(clientPrice),
-      totalProfit: profit === undefined ? 0 : toNumber(profit),
+      totalPurchaseCost: billing ? tourFinancials.billingTotalCost : 0,
+      totalClientPrice: billing ? tourFinancials.billingNetTotal : 0,
+      totalProfit: billing ? tourFinancials.billingTotalProfit : 0,
       totalDiscount: billing?.discount ?? 0,
       totalExtraFee: billing?.extraFee ?? 0,
     },
@@ -777,19 +795,20 @@ export const getAllInvoices = async () => {
   const ledgerEntries = invoices.flatMap((invoice) => {
     if (!invoice.refunds.length) return [invoice];
 
-    const refundedAmount = invoice.refunds.reduce(
-      (sum, refund) => sum + refund.amount,
-      0,
-    );
     const originalAmount =
       invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0;
+    const adjustedTotals = calculateRefundAdjustedTotals(
+      originalAmount,
+      invoice.totalProfit,
+      invoice.refunds,
+    );
     const adjustedInvoice = {
       ...invoice,
-      totalClientPrice: Math.max(originalAmount - refundedAmount, 0),
-      totalProfit: Math.max((invoice.totalProfit ?? 0) - refundedAmount, 0),
+      ...adjustedTotals,
     };
 
     const refundEntries = invoice.refunds.map((refund) => ({
+      ...calculateRefundLedgerTotals(refund.amount),
       id: refund.id,
       invoiceNo: refund.refundNo,
       status: "PAID",
@@ -803,8 +822,6 @@ export const getAllInvoices = async () => {
       reference: invoice.reference,
       vendorId: invoice.vendorId,
       vendor: invoice.vendor,
-      totalClientPrice: refund.amount,
-      totalProfit: refund.amount,
       payments: [],
       refunds: [refund],
       passengers: [],

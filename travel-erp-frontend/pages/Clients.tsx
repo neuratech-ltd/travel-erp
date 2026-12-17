@@ -1,17 +1,17 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Plus, Search, RefreshCw } from 'lucide-react'
-import { Client } from '../../backend/modules/client/client.services'
 import DataTable from '../components/client/DataTable'
 import { getClientColumns, ClientColumnsProps } from '../components/client/ClientColums'
 import AddClientModal from '../components/client/AddClientModal'
 import EditClientModal from '../components/client/EditClientModal'
-import { api } from '../lib/api'
+import { useClients, useDeleteClient } from '../hooks/useClients'
+import { getApiErrorMessage } from '../hooks/apiResponse'
 
 export default function Clients() {
+  const { data: clients = [], refetch, isLoading, error } = useClients()
+  const deleteClient = useDeleteClient()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
-  const [clients, setClients] = useState<Client[]>([])
-  const [isLoading, setIsLoading] = useState(false)
   const [selectedClientId, setSelectedClientId] = useState<string | undefined>(undefined)
 
   const handleEdit = (client: ClientColumnsProps) => {
@@ -19,27 +19,16 @@ export default function Clients() {
     setIsEditModalOpen(true)
   }
 
-  const handleDelete = (client: ClientColumnsProps) => {
-    // call DELETE /api/clients/:id, then refetch/mutate
-  }
-
-  const columns = getClientColumns({ onEdit: handleEdit, onDelete: handleDelete })
-
-  const fetchClients = async () => {
+  const handleDelete = async (client: ClientColumnsProps) => {
+    if (!window.confirm(`Delete client ${client.name}? Clients with invoice history cannot be deleted.`)) return
     try {
-      setIsLoading(true)
-      const { data: json } = await api.get('/clients')
-      setClients(json.data ?? [])
-    } catch (e) {
-      console.error('Failed to fetch clients', e)
-    } finally {
-      setIsLoading(false)
+      await deleteClient.mutateAsync(client.id)
+    } catch (deleteError) {
+      window.alert(getApiErrorMessage(deleteError, 'Unable to delete client.'))
     }
   }
 
-  useEffect(() => {
-    fetchClients()
-  }, [])
+  const columns = getClientColumns({ onEdit: handleEdit, onDelete: handleDelete })
 
   return (
     <div id="employees-container" className="flex-1 p-6 bg-slate-50 overflow-y-auto space-y-6">
@@ -73,7 +62,7 @@ export default function Clients() {
         </div>
 
         <button
-          onClick={fetchClients}
+          onClick={() => void refetch()}
           className="p-2 text-slate-500 hover:text-emerald-600 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer self-start sm:self-auto"
           title="Refresh employees list"
         >
@@ -81,6 +70,8 @@ export default function Clients() {
         </button>
       </div>
 
+      {error && <p className="text-sm text-rose-700" role="alert">Unable to load clients.</p>}
+      {isLoading && <p className="text-sm text-slate-500">Loading clients...</p>}
       <DataTable columns={columns} data={clients} />
 
       {isModalOpen && <AddClientModal setIsModalOpen={setIsModalOpen} />}

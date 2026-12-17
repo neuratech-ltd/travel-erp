@@ -1,51 +1,12 @@
-import React, { useState, useEffect } from 'react'
-import { RefreshCw, Sparkles, Save } from 'lucide-react'
-import { Invoice } from '../types'
+import { RefreshCw } from 'lucide-react'
 import TitleCard from '../components/common/TitleCard'
 import ReissueInvoiceForm from '../components/forms/ReIssueInvoiceForm'
-import { api } from '../lib/api'
+import { useClients } from '../hooks/useClients'
+import { useEmployees } from '../hooks/useEmployees'
 
 export default function ReissueInvoice() {
-  const [loading, setLoading] = useState(false)
-  const [employeesList, setEmployeesList] = useState<any[]>([])
-  const [clientsList, setClientsList] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState<boolean>(false)
-
-  const fetchEmployees = async () => {
-    setIsLoading(true)
-    try {
-      const { data } = await api.get('/employees')
-      if (data.success) {
-        setEmployeesList(data.data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch employees:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchEmployees()
-  }, [])
-
-  const fetchClients = async () => {
-    setIsLoading(true)
-    try {
-      const { data } = await api.get('/clients')
-      if (data.success) {
-        setClientsList(data.data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch clients:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchClients()
-  }, [])
+  const { data: employeesList = [] } = useEmployees()
+  const { data: clientsList = [] } = useClients()
 
   return (
     <div id="reissue-invoice-container" className="flex-1 p-8 bg-slate-50 overflow-y-auto space-y-6">

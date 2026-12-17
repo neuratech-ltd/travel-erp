@@ -1,72 +1,73 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { useForm } from 'react-hook-form'
 import { Search, Trash2, DollarSign, TrendingUp, Layers, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Users, FileText } from 'lucide-react'
 import { Invoice } from '../types'
 import ExpandedDetails from '../components/invoice/ExpandedDetails'
 import InvoicePdfModal from '../components/invoice/InvoicePdfModal'
-import { api } from '../lib/api'
+import { useInvoices, useDeleteInvoice } from '../hooks/useInvoices'
+import { useCreatePayment, type PaymentInput } from '../hooks/usePayments'
+import { getApiErrorMessage } from '../hooks/apiResponse'
+
+type PaymentFormValues = Omit<PaymentInput, 'invoiceId'>
 
 export default function InvoiceLedger() {
+  const invoiceQuery = useInvoices()
+  const deleteInvoiceMutation = useDeleteInvoice()
+  const createPaymentMutation = useCreatePayment()
+  const invoices = invoiceQuery.data ?? []
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<string>('All')
   const [statusFilter, setStatusFilter] = useState<string>('All')
   const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null)
-  const [fetchInvoices, setFetchInvoices] = useState<Invoice[]>([])
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
-  const [paymentAmount, setPaymentAmount] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK'>('CASH')
-  const [bankChannel, setBankChannel] = useState('')
-  const [receivedDate, setReceivedDate] = useState(new Date().toISOString().slice(0, 10))
-  const [paymentRemarks, setPaymentRemarks] = useState('')
   const [paymentError, setPaymentError] = useState('')
-  const [isSavingPayment, setIsSavingPayment] = useState(false)
   const [pdfInvoice, setPdfInvoice] = useState<Invoice | null>(null)
-  const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
-  const loadInvoices = async () => {
-    try {
-      const res = await api.get('/invoices')
-      const json = res.data
-      setFetchInvoices(Array.isArray(json) ? json : (json.data ?? json.invoices ?? []))
-    } catch (e) {
-      console.error('Failed to fetch invoices', e)
-    }
-  }
+  const {
+    register: registerPayment,
+    handleSubmit: handlePaymentSubmit,
+    reset: resetPayment,
+    watch: watchPayment,
+    formState: { errors: paymentErrors, isSubmitting: isSavingPayment },
+  } = useForm<PaymentFormValues>({
+    defaultValues: {
+      amount: 0,
+      method: 'CASH',
+      bankChannel: '',
+      receivedDate: new Date().toISOString().slice(0, 10),
+      remarks: '',
+    },
+  })
+  const paymentMethod = watchPayment('method')
 
   const openPaymentForm = (invoice: Invoice) => {
     setPaymentInvoice(invoice)
-    setPaymentAmount('')
-    setPaymentMethod('CASH')
-    setBankChannel('')
-    setReceivedDate(new Date().toISOString().slice(0, 10))
-    setPaymentRemarks('')
+    resetPayment({
+      amount: 0,
+      method: 'CASH',
+      bankChannel: '',
+      receivedDate: new Date().toISOString().slice(0, 10),
+      remarks: '',
+    })
     setPaymentError('')
   }
 
-  const savePayment = async (event: React.FormEvent) => {
-    event.preventDefault()
+  const savePayment = handlePaymentSubmit(async (values) => {
     if (!paymentInvoice) return
-    setIsSavingPayment(true)
     setPaymentError('')
     try {
-      const response = await api.post(`/payments/invoice/${paymentInvoice.id}`, {
-        amount: Number(paymentAmount),
-        method: paymentMethod,
-        bankChannel: paymentMethod === 'BANK' ? bankChannel : undefined,
-        receivedDate,
-        remarks: paymentRemarks,
+      await createPaymentMutation.mutateAsync({
+        invoiceId: paymentInvoice.id,
+        ...values,
+        bankChannel: values.method === 'BANK' ? values.bankChannel : undefined,
       })
-      const result = response.data as { message?: string }
-      if (response.status < 200 || response.status >= 300) throw new Error(result.message || 'Unable to record payment')
       setPaymentInvoice(null)
-      await loadInvoices()
     } catch (error) {
-      setPaymentError(error instanceof Error ? error.message : 'Unable to record payment')
-    } finally {
-      setIsSavingPayment(false)
+      setPaymentError(getApiErrorMessage(error, 'Unable to record payment'))
     }
-  }
+  })
 
   const deleteInvoice = async (invoice: Invoice) => {
     if (!confirm(
@@ -75,24 +76,12 @@ export default function InvoiceLedger() {
       return
     }
 
-    setDeletingInvoiceId(invoice.id)
     try {
-      const response = await api.delete(`/invoices/${invoice.id}`)
-      const result = response.data as { message?: string }
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(result.message || 'Unable to delete invoice')
-      }
-      await loadInvoices()
+      await deleteInvoiceMutation.mutateAsync(invoice.id)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to delete invoice')
-    } finally {
-      setDeletingInvoiceId(null)
+      alert(getApiErrorMessage(error, 'Unable to delete invoice'))
     }
   }
-
-  useEffect(() => {
-    loadInvoices()
-  }, [])
 
   const getTypeBadgeStyles = (type: string) => {
     switch (type) {
@@ -129,7 +118,7 @@ export default function InvoiceLedger() {
   }
 
   // Ledger-wide quick stats — sum totalClientPrice / totalProfit across all loaded invoices
-  const ledgerTotals = fetchInvoices.reduce(
+  const ledgerTotals = invoices.reduce(
     (acc, inv) => {
       if (inv.type === 'REFUND') {
         const refundAmount = inv.totalClientPrice ?? inv.billing?.netTotal ?? 0
@@ -148,7 +137,7 @@ export default function InvoiceLedger() {
 
   const filteredInvoices = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    return fetchInvoices.filter((invoice) => {
+    return invoices.filter((invoice) => {
       const passengers = invoice.passengers ?? []
       const matchesSearch =
         query === '' ||
@@ -165,7 +154,7 @@ export default function InvoiceLedger() {
         (statusFilter === 'All' || invoice.status === statusFilter)
       )
     })
-  }, [fetchInvoices, searchQuery, statusFilter, typeFilter])
+  }, [invoices, searchQuery, statusFilter, typeFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize))
   const paginatedInvoices = useMemo(() => {
@@ -185,6 +174,7 @@ export default function InvoiceLedger() {
 
   return (
     <div id="invoice-ledger-container" className="flex-1 p-8 bg-slate-50 overflow-y-auto space-y-6">
+      {invoiceQuery.error && <p className="text-sm text-rose-700" role="alert">Unable to load invoices.</p>}
       <div id="ledger-filters" className="bg-white p-6 rounded-2xl border border-slate-200/60 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -378,9 +368,9 @@ export default function InvoiceLedger() {
                           </button>
                           <button
                             onClick={() => deleteInvoice(inv)}
-                            disabled={deletingInvoiceId === inv.id}
+                            disabled={deleteInvoiceMutation.isPending}
                             className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title={deletingInvoiceId === inv.id ? 'Deleting...' : 'Delete Voucher'}
+                            title={deleteInvoiceMutation.isPending ? 'Deleting...' : 'Delete Voucher'}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -450,7 +440,7 @@ export default function InvoiceLedger() {
 
       {paymentInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={savePayment} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+          <form onSubmit={savePayment} noValidate className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
             <div>
               <h3 className="text-lg font-bold text-slate-800">Record Payment</h3>
               <p className="text-xs text-slate-500">Invoice {paymentInvoice.invoiceNo}</p>
@@ -459,30 +449,31 @@ export default function InvoiceLedger() {
               <label className="space-y-1 font-semibold text-slate-600">
                 Amount
                 <input
-                  required
-                  min="0.01"
-                  step="0.01"
                   type="number"
-                  value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(e.target.value)}
+                  step="0.01"
+                  {...registerPayment('amount', {
+                    valueAsNumber: true,
+                    required: 'Amount is required.',
+                    min: { value: 0.01, message: 'Amount must be greater than zero.' },
+                    validate: (value) => Number.isFinite(value) || 'Enter a valid amount.',
+                  })}
                   className="w-full rounded-lg border border-slate-200 p-2"
                 />
+                {paymentErrors.amount && <span className="text-rose-600">{paymentErrors.amount.message}</span>}
               </label>
               <label className="space-y-1 font-semibold text-slate-600">
                 Received date
                 <input
-                  required
                   type="date"
-                  value={receivedDate}
-                  onChange={(e) => setReceivedDate(e.target.value)}
+                  {...registerPayment('receivedDate', { required: 'Received date is required.' })}
                   className="w-full rounded-lg border border-slate-200 p-2"
                 />
+                {paymentErrors.receivedDate && <span className="text-rose-600">{paymentErrors.receivedDate.message}</span>}
               </label>
               <label className="space-y-1 font-semibold text-slate-600">
                 Method
                 <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as 'CASH' | 'BANK')}
+                  {...registerPayment('method', { required: 'Payment method is required.' })}
                   className="w-full rounded-lg border border-slate-200 p-2"
                 >
                   <option value="CASH">Cash</option>
@@ -493,20 +484,20 @@ export default function InvoiceLedger() {
                 <label className="space-y-1 font-semibold text-slate-600">
                   Bank channel
                   <input
-                    required
-                    value={bankChannel}
-                    onChange={(e) => setBankChannel(e.target.value)}
+                    {...registerPayment('bankChannel', {
+                      validate: (value) => paymentMethod !== 'BANK' || Boolean(value?.trim()) || 'Bank channel is required.',
+                    })}
                     placeholder="BRAC / PUBALI / DBBL"
                     className="w-full rounded-lg border border-slate-200 p-2"
                   />
+                  {paymentErrors.bankChannel && <span className="text-rose-600">{paymentErrors.bankChannel.message}</span>}
                 </label>
               )}
             </div>
             <label className="block space-y-1 text-xs font-semibold text-slate-600">
               Remarks
               <textarea
-                value={paymentRemarks}
-                onChange={(e) => setPaymentRemarks(e.target.value)}
+                {...registerPayment('remarks')}
                 className="w-full rounded-lg border border-slate-200 p-2"
                 rows={2}
               />

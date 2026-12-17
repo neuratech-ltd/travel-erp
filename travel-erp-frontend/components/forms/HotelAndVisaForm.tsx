@@ -1,17 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { ShieldAlert, Hotel, Ship, Plus, Trash2 } from 'lucide-react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
 import SuccessPopup from '../common/SuccessPopup'
-import { api } from '../../lib/api'
+import { useCreateHotelInvoice, useCreateVisaInvoice } from '../../hooks/useInvoices'
+import { getApiErrorMessage } from '../../hooks/apiResponse'
+import { calculateHotelVisaFinancials } from '../../../backend/modules/invoice/invoice.calculations'
 
 interface HotelAndVisaFormProps {
   bookingType: 'Hotel' | 'Visa'
   loading: boolean
-  employeesList: { id: number; name: string }[]
-  clientsList: { id: number; name: string }[]
+  employeesList: { id?: string; name: string }[]
+  clientsList: { id: string; name: string }[]
 }
 
 const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: HotelAndVisaFormProps) => {
+  const createHotelInvoice = useCreateHotelInvoice()
+  const createVisaInvoice = useCreateVisaInvoice()
+  const {
+    register,
+    handleSubmit: validateForm,
+    reset,
+    formState: { errors },
+  } = useForm<Record<string, string>>()
   const [hotelNights, setHotelNights] = useState(1)
   const [hotelCost, setHotelCost] = useState(0)
   const [hotelSale, setHotelSale] = useState(0)
@@ -22,27 +33,34 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [successOpen, setSuccessOpen] = useState(false)
   const [successDetail, setSuccessDetail] = useState('')
+  const [formError, setFormError] = useState('')
 
-  const currentPurchasePrice = useMemo(() => {
-    return bookingType === 'Hotel'
-      ? (services.reduce((sum, service) => sum + service.costPrice, 0) || hotelCost) *
-          Math.max(1, hotelNights) *
-          customerCount
-      : visaCost
-  }, [bookingType, customerCount, hotelCost, hotelNights, services, visaCost])
-
-  const currentClientPrice = useMemo(() => {
-    return bookingType === 'Hotel'
-      ? (services.reduce((sum, service) => sum + service.salePrice, 0) || hotelSale) *
-          Math.max(1, hotelNights) *
-          customerCount
-      : visaSale
-  }, [bookingType, customerCount, hotelNights, hotelSale, services, visaSale])
-
-  const currentProfit = useMemo(
-    () => currentClientPrice - currentPurchasePrice,
-    [currentClientPrice, currentPurchasePrice],
-  )
+  const { purchaseCost: currentPurchasePrice, clientPrice: currentClientPrice, profit: currentProfit } =
+    useMemo(
+      () =>
+        calculateHotelVisaFinancials({
+          bookingType,
+          hotelServices: services,
+          hotelCost,
+          hotelSale,
+          nights: hotelNights,
+          customerCount,
+          visaCost,
+          visaSale,
+          discount: 0,
+          extraFee: 0,
+        }),
+      [
+        bookingType,
+        customerCount,
+        hotelCost,
+        hotelNights,
+        hotelSale,
+        services,
+        visaCost,
+        visaSale,
+      ],
+    )
 
   useEffect(() => {
     if (!successOpen) {
@@ -61,22 +79,13 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
     return String(value).trim()
   }
 
-  const createInvoice = async (invoiceData: Record<string, unknown>) => {
-    const endpoint = bookingType === 'Hotel' ? '/invoices/hotel' : '/invoices/visa'
-    const { data } = await api.post(endpoint, invoiceData)
-
-    if (!data.success) {
-      throw new Error(data.message || 'Failed to create invoice')
-    }
-
-    return data
-  }
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const submitForm = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setIsSubmitting(true)
+    setFormError('')
 
-    const formData = new FormData(event.currentTarget)
+    const form = event.currentTarget
+    const formData = new FormData(form)
     const invoiceData = {
       bookingType,
       clientName: toStringValue(formData.get('clientName')),
@@ -86,9 +95,6 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
       paxName: toStringValue(formData.get('paxName')),
       route:
         bookingType === 'Hotel' ? toStringValue(formData.get('hotelName')) : toStringValue(formData.get('visaCountry')),
-      purchasePrice: currentPurchasePrice,
-      clientPrice: currentClientPrice,
-      profit: currentProfit,
       hotelName: toStringValue(formData.get('hotelName')),
       roomType: toStringValue(formData.get('roomType')),
       nights: bookingType === 'Hotel' ? hotelNights : undefined,
@@ -103,12 +109,17 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
     }
 
     try {
-      const result = await createInvoice(invoiceData)
+      const result = await (bookingType === 'Hotel' ? createHotelInvoice : createVisaInvoice).mutateAsync(invoiceData)
+      const savedClientPrice = result.totalClientPrice
+      if (typeof savedClientPrice !== 'number' || !Number.isFinite(savedClientPrice)) {
+        throw new Error('Invoice response did not include the saved revenue')
+      }
       setSuccessDetail(
-        `Invoice ${result.data?.invoiceNo || 'number generated'} saved with ৳${currentClientPrice.toFixed(2)} revenue.`,
+        `Invoice ${result.invoiceNo || 'number generated'} saved with ৳${savedClientPrice.toFixed(2)} revenue.`,
       )
       setSuccessOpen(true)
-      event.currentTarget.reset()
+      form.reset()
+      reset()
       setHotelNights(1)
       setHotelCost(0)
       setHotelSale(0)
@@ -118,13 +129,24 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
       setServices([{ name: '', costPrice: 0, salePrice: 0 }])
     } catch (error) {
       console.error('Error creating invoice:', error)
+      setFormError(getApiErrorMessage(error, 'Failed to save booking invoice.'))
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const handleSubmit = validateForm(
+    (_values, event) => {
+      if (event) void submitForm(event as React.FormEvent<HTMLFormElement>)
+    },
+    (formErrors) => {
+      const message = Object.values(formErrors).find((fieldError) => fieldError?.message)?.message
+      setFormError(typeof message === 'string' ? message : 'Please correct the highlighted form fields.')
+    },
+  )
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6">
       <SuccessPopup
         open={successOpen}
         title="Booking invoice saved"
@@ -137,7 +159,7 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
         <div>
           <label className="block text-slate-500 font-bold mb-1">Search Client *</label>
           <Combobox items={clientsList}>
-            <ComboboxInput name="clientName" placeholder="Select a client" />
+            <ComboboxInput {...register('clientName', { required: 'Client is required.' })} placeholder="Select a client" />
             <ComboboxContent>
               <ComboboxEmpty>No items found.</ComboboxEmpty>
               <ComboboxList>
@@ -153,8 +175,7 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
         <div>
           <label className="block text-slate-500 font-bold mb-1">Sales By</label>
           <select
-            name="reference"
-            required
+            {...register('reference', { required: 'Sales employee is required.' })}
             className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
           >
             <option value="">Select Employee</option>
@@ -165,6 +186,11 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
             ))}
           </select>
         </div>
+        {(formError || errors.clientName || errors.reference) && (
+          <p className="text-xs font-semibold text-rose-600" role="alert">
+            {formError || errors.clientName?.message || errors.reference?.message}
+          </p>
+        )}
         <div className="flex items-end pb-1.5">
           <span className="text-3xs font-semibold text-amber-600 bg-amber-50 px-2.5 py-2.5 rounded-lg w-full flex items-center justify-center gap-1">
             <ShieldAlert className="h-3.5 w-3.5" />

@@ -8,5 +8,6 @@ router.get("/", requireAuth, clientController.getClients);
 router.post("/", requireAuth, clientController.createClientController);
 router.get("/:id", requireAuth, clientController.getClientByIdController);
 router.put("/:id", requireAuth, clientController.updateClientController);
+router.delete("/:id", requireAuth, clientController.deleteClientController);
 
 export default router;

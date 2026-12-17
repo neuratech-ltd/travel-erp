@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu'
-import { api } from '../lib/api'
+import { useLogout } from '../hooks/useAuth'
 import { paths } from '../routes/paths'
 
 interface HeaderProps {
@@ -20,9 +20,9 @@ interface HeaderProps {
 
 export default function Header({ title, onSearch, onRefresh, isLoading = false }: HeaderProps) {
   const navigate = useNavigate()
+  const logout = useLogout()
   const [searchVal, setSearchVal] = useState('')
   const [dateTimeStr, setDateTimeStr] = useState('July 10, 2026 - 22:50 UTC')
-  const [isLoggingOut, setIsLoggingOut] = useState(false)
 
   useEffect(() => {
     const updateTimeStr = () => {
@@ -47,16 +47,12 @@ export default function Header({ title, onSearch, onRefresh, isLoading = false }
   }
 
   const handleLogout = async () => {
-    setIsLoggingOut(true)
-
     try {
-      await api.post('/auth/logout')
+      await logout.mutateAsync()
       navigate(paths.login, { replace: true })
     } catch (error) {
       console.error('Failed to log out:', error)
       window.alert('Unable to log out. Please try again.')
-    } finally {
-      setIsLoggingOut(false)
     }
   }
 
@@ -127,12 +123,12 @@ export default function Header({ title, onSearch, onRefresh, isLoading = false }
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                disabled={isLoggingOut}
+                disabled={logout.isPending}
                 onClick={handleLogout}
                 className="text-red-600 focus:text-red-600"
               >
                 <LogOut className="h-4 w-4" />
-                {isLoggingOut ? 'Logging out...' : 'Log out'}
+                {logout.isPending ? 'Logging out...' : 'Log out'}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

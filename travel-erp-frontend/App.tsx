@@ -1,21 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Outlet, useLocation, useNavigate, matchPath } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
 import { paths } from './routes/paths'
-import { Invoice, ReportStats } from './types'
-import { api } from './lib/api'
-
-// Shared data + handlers passed down to every routed page via useOutletContext()
-export interface WorkspaceContext {
-  invoices: Invoice[]
-  stats: ReportStats | null
-  isLoading: boolean
-  globalSearch: string
-  onAddInvoice: (newInvoiceData: Partial<Invoice>) => Promise<boolean>
-  onUpdateStatus: (id: string, status: 'Paid' | 'Unpaid' | 'Partial') => Promise<void>
-  onDeleteInvoice: (id: string) => Promise<void>
-}
 
 // Maps a route path to the readable header title for that page
 const TAB_TITLES: { path: string; title: string }[] = [
@@ -38,85 +25,7 @@ export default function App() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  const [invoices, setInvoices] = useState<Invoice[]>([])
-  const [stats, setStats] = useState<ReportStats | null>(null)
-  const [isLoading, setIsLoading] = useState<boolean>(false)
-  const [globalSearch, setGlobalSearch] = useState<string>('')
-
-  // Fetch invoices and stats from the backend server
-  // const fetchErpData = async () => {
-  //   setIsLoading(true)
-  //   try {
-  //     const invResponse = await api.get('/invoices')
-  //     const invData = invResponse.data
-  //     if (invData.success) {
-  //       setInvoices(invData.data)
-  //     }
-
-  //     // 2. Fetch Report Stats
-  //     const statsResponse = await api.get('/reports/stats')
-  //     const statsData = statsResponse.data
-  //     if (statsData.success) {
-  //       setStats(statsData.data)
-  //     }
-  //   } catch (error) {
-  //     console.error('Failed to fetch ERP data from Express API:', error)
-  //   } finally {
-  //     setIsLoading(false)
-  //   }
-  // }
-
-  // useEffect(() => {
-  //   fetchErpData()
-  // }, [])
-
-  // Handler to add a new invoice (triggers POST request)
-  const handleAddInvoice = async (newInvoiceData: Partial<Invoice>): Promise<boolean> => {
-    setIsLoading(true)
-    try {
-      const { data: resData } = await api.post('/invoices', newInvoiceData)
-      if (resData.success) {
-        // Recalculate and pull latest state
-        // await fetchErpData()
-        return true
-      } else {
-        throw new Error(resData.message || 'API rejected billing entry')
-      }
-    } catch (e: any) {
-      alert(`Error logging travel billing voucher: ${e.message}`)
-      return false
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  // Handler to update invoice payment status (triggers PATCH request)
-  const handleUpdateStatus = async (id: string, status: 'Paid' | 'Unpaid' | 'Partial') => {
-    try {
-      const { data: resData } = await api.patch(`/invoices/${id}/status`, { status })
-      // if (resData.success) {
-      //   await fetchErpData()
-      // }
-    } catch (error) {
-      console.error('Failed to update payment status:', error)
-    }
-  }
-
-  // Handler to delete an invoice (triggers DELETE request)
-  const handleDeleteInvoice = async (id: string) => {
-    try {
-      const { data: resData } = await api.delete(`/invoices/${id}`)
-      // if (resData.success) {
-      //   await fetchErpData()
-      // }
-    } catch (error) {
-      console.error('Failed to delete invoice:', error)
-    }
-  }
-
   const handleGlobalSearch = (query: string) => {
-    setGlobalSearch(query)
-    // If the search query has content, automatically navigate to ledger for instant filtration!
     const onLedger = !!matchPath(paths.invoiceLedger, location.pathname)
     const onAiConsultant = !!matchPath(paths.aiConsultant, location.pathname)
     if (query.trim() !== '' && !onLedger && !onAiConsultant) {
@@ -130,16 +39,6 @@ export default function App() {
     return match ? match.title : 'Welcare Trip ERP Workspace'
   }
 
-  const outletContext: WorkspaceContext = {
-    invoices,
-    stats,
-    isLoading,
-    globalSearch,
-    onAddInvoice: handleAddInvoice,
-    onUpdateStatus: handleUpdateStatus,
-    onDeleteInvoice: handleDeleteInvoice,
-  }
-
   return (
     <div
       id="app-root-layout"
@@ -151,11 +50,9 @@ export default function App() {
         <Header
           title={getHeaderTitle()}
           onSearch={handleGlobalSearch}
-          // onRefresh={fetchErpData}
-          isLoading={isLoading}
         />
         <main id="active-viewport" className="flex-1 overflow-hidden flex flex-col">
-          <Outlet context={outletContext} />
+          <Outlet />
         </main>
       </div>
     </div>

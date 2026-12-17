@@ -3,12 +3,17 @@ import { Calendar, DollarSign, Plus, Save, Trash2, User } from 'lucide-react'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
 import SuccessPopup from '../common/SuccessPopup'
-import { api } from '../../lib/api'
 import { IurSuggestionOptions, IurSuggestionStatus, useIurSuggestions } from './IurSuggestions'
+import { useCreateNonCommissionInvoice } from '../../hooks/useInvoices'
+import { useIurImportByTicket } from '../../hooks/useIurImports'
+import {
+  calculateNonCommissionFinancials,
+  calculatePassengerRollups,
+} from '../../../backend/modules/invoice/invoice.calculations'
 
 interface NonCommissionFormProps {
-  employeesList: { id: number; name: string }[]
-  clientsList: { id: number; name: string }[]
+  employeesList: { id?: string; name: string }[]
+  clientsList: { id: string; name: string }[]
 }
 
 interface PassengerRow {
@@ -70,22 +75,29 @@ const computeRow = (passenger: PassengerRow) => {
   const grossFare = Number(passenger.grossFare) || 0
   const taxesCommission = Number(passenger.taxesCommission) || 0
   const aitTax = Number(passenger.aitTax) || 0
-  const purchasePrice = Number(
-    (grossFare + (grossFare * taxesCommission) / 100 + (grossFare * aitTax) / 100).toFixed(2),
-  )
   const clientPrice = Number(passenger.clientPrice) || 0
   const discount = Number(passenger.discount) || 0
   const extraFee = Number(passenger.extraFee) || 0
-  return {
-    grossMargin: Number((clientPrice - grossFare).toFixed(2)),
-    profit: Number((clientPrice - purchasePrice - discount + extraFee).toFixed(2)),
+  const financials = calculateNonCommissionFinancials({
+    grossFare,
+    taxesCommissionPct: taxesCommission,
+    aitTaxPct: aitTax,
     clientPrice,
-    purchasePrice,
+    discount,
+    extraFee,
+  })
+  return {
+    grossMargin: financials.grossMargin,
+    profit: financials.profit,
+    clientPrice,
+    purchasePrice: financials.purchaseCost,
   }
 }
 
 const NonCommissionForm = ({ employeesList, clientsList }: NonCommissionFormProps) => {
   const iur = useIurSuggestions()
+  const createInvoiceMutation = useCreateNonCommissionInvoice()
+  const iurLookup = useIurImportByTicket()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [successOpen, setSuccessOpen] = React.useState(false)
   const [successDetail, setSuccessDetail] = React.useState('')
@@ -112,7 +124,7 @@ const NonCommissionForm = ({ employeesList, clientsList }: NonCommissionFormProp
     setLoadingIur(true)
     setIurMessage('')
     try {
-      const { data: imported } = await api.get(`/iur/imports/by-ticket/${encodeURIComponent(ticketNumber.trim())}`)
+      const imported = await iurLookup.mutateAsync(ticketNumber)
       const invoice = imported?.extractedData?.invoice
       const passenger = imported?.extractedData?.passenger
       const ticket = imported?.extractedData?.ticket
@@ -178,18 +190,30 @@ const NonCommissionForm = ({ employeesList, clientsList }: NonCommissionFormProp
   }, [successOpen])
 
   const totals = useMemo(
-    () =>
-      (watchedPassengers ?? []).reduce(
-        (total, passenger) => {
+    () => {
+      const rollups = calculatePassengerRollups(
+        (watchedPassengers ?? []).map((passenger) => {
           const row = computeRow(passenger)
           return {
-            clientPrice: total.clientPrice + row.clientPrice,
-            purchasePrice: total.purchasePrice + row.purchasePrice,
-            profit: total.profit + row.profit,
+            baseFare: Number(passenger.grossFare) || 0,
+            taxesCommission: Number(passenger.taxesCommission) || 0,
+            aitTax: Number(passenger.aitTax) || 0,
+            clientPrice: row.clientPrice,
+            purchaseCost: row.purchasePrice,
+            discount: Number(passenger.discount) || 0,
+            extraFee: Number(passenger.extraFee) || 0,
+            profit: row.profit,
           }
-        },
-        { clientPrice: 0, purchasePrice: 0, profit: 0 },
-      ),
+        }),
+        true,
+      )
+
+      return {
+        clientPrice: rollups.totalClientPrice,
+        purchasePrice: rollups.totalPurchaseCost,
+        profit: rollups.totalProfit,
+      }
+    },
     [watchedPassengers],
   )
 
@@ -226,10 +250,13 @@ const NonCommissionForm = ({ employeesList, clientsList }: NonCommissionFormProp
     }
 
     try {
-      const { data } = await api.post('/invoices/non-commission', invoiceData)
-      if (!data.success) throw new Error(data.message || 'Failed to create invoice')
+      const data = await createInvoiceMutation.mutateAsync(invoiceData)
+      const savedProfit = data.totalProfit
+      if (typeof savedProfit !== 'number' || !Number.isFinite(savedProfit)) {
+        throw new Error('Invoice response did not include the saved total profit')
+      }
       setSuccessDetail(
-        `Invoice ${data.data?.invoiceNo} saved with ৳${totals.profit.toFixed(2)} total profit across ${values.passengers.length} passenger(s).`,
+        `Invoice ${data.invoiceNo} saved with ৳${savedProfit.toFixed(2)} total profit across ${values.passengers.length} passenger(s).`,
       )
       setSuccessOpen(true)
       reset({ clientName: '', referenceBy: '', issueDate: '', airline: '', passengers: [emptyPassenger] })
@@ -278,15 +305,15 @@ const NonCommissionForm = ({ employeesList, clientsList }: NonCommissionFormProp
                 <Combobox
                   items={clientsList}
                   value={selectedItem}
-                  onValueChange={(item: { id: number; name: string } | null) => field.onChange(item?.name ?? '')}
-                  itemToStringValue={(item: { id: number; name: string } | null) => item?.name ?? ''}
-                  itemToStringLabel={(item: { id: number; name: string } | null) => item?.name ?? ''}
+                  onValueChange={(item: { id: string; name: string } | null) => field.onChange(item?.name ?? '')}
+                  itemToStringValue={(item: { id: string; name: string } | null) => item?.name ?? ''}
+                  itemToStringLabel={(item: { id: string; name: string } | null) => item?.name ?? ''}
                 >
                   <ComboboxInput placeholder="Select a client" onBlur={field.onBlur} />
                   <ComboboxContent>
                     <ComboboxEmpty>No items found.</ComboboxEmpty>
                     <ComboboxList>
-                      {(item: { id: number; name: string }) => (
+                      {(item: { id: string; name: string }) => (
                         <ComboboxItem key={item.id} value={item}>
                           {item.name}
                         </ComboboxItem>

@@ -1,64 +1,17 @@
-import { useState, useEffect } from 'react'
-import { Briefcase, Sparkles } from 'lucide-react'
+import { useState } from 'react'
+import { Briefcase } from 'lucide-react'
 import TitleCard from '../components/common/TitleCard'
 import TourPackageForm from '../components/forms/TourPackageForm'
-import { api } from '../lib/api'
+import { useClients } from '../hooks/useClients'
+import { useEmployees } from '../hooks/useEmployees'
 
 export default function TourPackageInvoice() {
   const [subFormTab, setSubFormTab] = useState<
     'passport' | 'ticket' | 'accommodation' | 'visa' | 'billing'
   >('passport')
-  const [employeesList, setEmployeesList] = useState<any[]>([])
-  const [clientsList, setClientsList] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState<boolean>(false)
-
-  useEffect(() => {
-    api
-      .get('/employees')
-      .then((res) => {
-        const json = res.data
-        if (json.success) {
-          setEmployeesList(json.data)
-        }
-      })
-      .catch((err) => console.error(err))
-  }, [])
-
-  const fetchEmployees = async () => {
-    setIsLoading(true)
-    try {
-      const { data } = await api.get('/employees')
-      if (data.success) {
-        setEmployeesList(data.data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch employees:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchEmployees()
-  }, [])
-
-  const fetchClients = async () => {
-    setIsLoading(true)
-    try {
-      const { data } = await api.get('/clients')
-      if (data.success) {
-        setClientsList(data.data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch clients:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchClients()
-  }, [])
+  const { data: employeesList = [], isLoading: employeesLoading } = useEmployees()
+  const { data: clientsList = [], isLoading: clientsLoading } = useClients()
+  const isLoading = employeesLoading || clientsLoading
 
   // const handleSubmit = async (e: React.FormEvent) => {
   //   e.preventDefault();

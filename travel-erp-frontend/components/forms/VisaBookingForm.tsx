@@ -2,8 +2,8 @@ import HotelAndVisaForm from './HotelAndVisaForm'
 
 interface VisaBookingFormProps {
   loading: boolean
-  employeesList: { id: number; name: string }[]
-  clientsList: { id: number; name: string }[]
+  employeesList: { id?: string; name: string }[]
+  clientsList: { id: string; name: string }[]
 }
 
 export default function VisaBookingForm(props: VisaBookingFormProps) {

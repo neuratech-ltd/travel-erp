@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react'
-import { api } from '../../lib/api'
+import { useId } from 'react'
+import { useIurSuggestions as useIurSuggestionsQuery } from '../../hooks/useIurImports'
 
 export type IurSuggestionField =
   | 'passengerName'
@@ -36,33 +36,13 @@ type IurSuggestionsResponse = {
 }
 
 export function useIurSuggestions() {
-  const [suggestions, setSuggestions] = useState<IurSuggestionsResponse['suggestions']>({})
-  const [error, setError] = useState('')
+  const { data, error } = useIurSuggestionsQuery()
   const formId = useId().replace(/:/g, '')
 
-  useEffect(() => {
-    let active = true
-
-    api
-      .get<IurSuggestionsResponse>('/iur/suggestions')
-      .then(({ data }) => {
-        if (active) setSuggestions(data.suggestions ?? {})
-      })
-      .catch((requestError: unknown) => {
-        if (active) {
-          setError(requestError instanceof Error ? requestError.message : 'Unable to load IUR suggestions')
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
-
   return {
-    error,
+    error: error instanceof Error ? error.message : '',
     listId: (field: IurSuggestionField) => `iur-${formId}-${field}`,
-    values: (field: IurSuggestionField) => suggestions[field] ?? [],
+    values: (field: IurSuggestionField) => (data?.suggestions as IurSuggestionsResponse['suggestions'] | undefined)?.[field] ?? [],
   }
 }
 

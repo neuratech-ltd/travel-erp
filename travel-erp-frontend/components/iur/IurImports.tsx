@@ -1,101 +1,16 @@
-import { Fragment, useEffect, useState, type ChangeEvent } from 'react'
-import axios from 'axios'
-import { api } from '../../lib/api'
-
-type IurImport = {
-  id: string
-  fileName: string
-  sourceDevice: string
-  fileSize: number
-  status: string
-  errorMessage: string | null
-  invoiceId: string | null
-  receivedAt: string
-  parsedData: {
-    records: Array<{ type: string; raw: string }>
-  } | null
-  extractedData: {
-    invoice?: {
-      ticketNo: string | null
-      pnr: string | null
-      route: string | null
-      class: string | null
-      baseFare: number | null
-      taxesCommission: number | null
-      aitTax: number | null
-      clientPrice: number | null
-      commission: number | null
-      calculatedCommission: number | null
-      purchaseCost: number | null
-      netCommission: number | null
-      discount: number | null
-      extraFee: number | null
-      profit: number | null
-      passengerName: string | null
-      passengerType: string | null
-      passportNo: string | null
-      contactNo: string | null
-      passengerEmail: string | null
-      dateOfBirth: string | null
-      passportIssueDate: string | null
-      passportExpiryDate: string | null
-      journeyDate: string | null
-      returnDate: string | null
-      travelSegment: string | null
-      ticketingRemarks: string | null
-    }
-    passenger: { name: string | null }
-    ticket: { number: string | null; currency: string | null; baseAmount: number | null }
-    itinerary: Array<unknown>
-  } | null
-}
-
-type ImportResponse = {
-  items: IurImport[]
-  pagination: {
-    page: number
-    limit: number
-    total: number
-    totalPages: number
-  }
-}
-
-const getErrorMessage = (error: unknown, fallback: string) => {
-  if (axios.isAxiosError<{ message?: string }>(error)) {
-    return error.response?.data?.message ?? fallback
-  }
-
-  return error instanceof Error ? error.message : fallback
-}
+import { Fragment, useState, type ChangeEvent } from 'react'
+import { useInvalidateIurImports, useIurImports, useUploadIurFile } from '../../hooks/useIurImports'
 
 export default function IurImports() {
-  const [data, setData] = useState<ImportResponse | null>(null)
+  const [page, setPage] = useState(1)
+  const { data, isLoading: loading, error: loadError, refetch } = useIurImports(page, 20)
+  const uploadIurFile = useUploadIurFile()
+  const invalidateImports = useInvalidateIurImports()
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
-  const [loading, setLoading] = useState(true)
-  const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState('')
   const [importError, setImportError] = useState('')
   const [uploadStatus, setUploadStatus] = useState('')
-
-  async function loadImports(page = 1) {
-    try {
-      setLoading(true)
-      setError('')
-
-      const { data: importsResult } = await api.get<ImportResponse>('/iur/imports', {
-        params: { page, limit: 20 },
-      })
-      setData(importsResult)
-    } catch (err) {
-      setError(getErrorMessage(err, 'Unable to load IUR imports'))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void loadImports()
-  }, [])
+  const [uploading, setUploading] = useState(false)
+  const error = loadError instanceof Error ? loadError.message : ''
 
   function handleFolderSelection(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? [])
@@ -136,7 +51,7 @@ export default function IurImports() {
             0,
             100,
           )
-          const { data: result } = await api.post<{ duplicate: boolean }>('/iur/import', {
+          const result = await uploadIurFile.mutateAsync({
             fileName: file.name,
             sourceDevice,
             content,
@@ -148,12 +63,14 @@ export default function IurImports() {
             imported += 1
           }
         } catch (uploadError) {
-          failures.push(`${file.name}: ${getErrorMessage(uploadError, 'Upload failed')}`)
+          failures.push(`${file.name}: ${uploadError instanceof Error ? uploadError.message : 'Upload failed'}`)
         }
       }
 
       setSelectedFiles([])
-      await loadImports(1)
+      await invalidateImports()
+      if (page === 1) await refetch()
+      else setPage(1)
       if (failures.length > 0) {
         setImportError(
           `Uploaded ${imported} new file(s); ${duplicates} duplicate(s). ${failures.slice(0, 3).join('; ')}`,
@@ -162,7 +79,7 @@ export default function IurImports() {
         setUploadStatus(`Uploaded ${imported} new file(s); ${duplicates} duplicate(s) skipped.`)
       }
     } catch (err) {
-      setImportError(getErrorMessage(err, 'Unable to upload IUR files'))
+      setImportError(err instanceof Error ? err.message : 'Unable to upload IUR files')
     } finally {
       setUploading(false)
     }
@@ -176,7 +93,7 @@ export default function IurImports() {
     return (
       <div>
         <p role="alert">{error}</p>
-        <button onClick={() => void loadImports()}>Retry</button>
+        <button onClick={() => void refetch()}>Retry</button>
       </div>
     )
   }
@@ -191,7 +108,7 @@ export default function IurImports() {
 
         <button
           className="rounded-md border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={() => void loadImports(data?.pagination.page ?? 1)}
+          onClick={() => void refetch()}
           disabled={uploading || loading}
         >
           Refresh
@@ -264,8 +181,8 @@ export default function IurImports() {
                 <Fragment key={item.id}>
                   <tr className="border-b">
                     {/* <td className="p-3">{item.fileName}</td> */}
-                    <td className="p-3">{invoice?.passengerName ?? item.extractedData?.passenger.name ?? '-'}</td>
-                    <td className="p-3">{invoice?.ticketNo ?? item.extractedData?.ticket.number ?? '-'}</td>
+                    <td className="p-3">{invoice?.passengerName ?? item.extractedData?.passenger?.name ?? '-'}</td>
+                    <td className="p-3">{invoice?.ticketNo ?? item.extractedData?.ticket?.number ?? '-'}</td>
                     <td className="p-3">{invoice?.pnr ?? '-'}</td>
                     <td className="p-3">{invoice?.route ?? '-'}</td>
                     <td className="p-3">{invoice?.class ?? '-'}</td>
@@ -323,7 +240,7 @@ export default function IurImports() {
             type="button"
             className="rounded-md border px-3 py-1.5 text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={loading || (data?.pagination.page ?? 1) <= 1}
-            onClick={() => void loadImports((data?.pagination.page ?? 1) - 1)}
+            onClick={() => setPage((current) => current - 1)}
           >
             Previous
           </button>
@@ -331,7 +248,7 @@ export default function IurImports() {
             type="button"
             className="rounded-md border px-3 py-1.5 text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={loading || (data?.pagination.page ?? 1) >= (data?.pagination.totalPages ?? 1)}
-            onClick={() => void loadImports((data?.pagination.page ?? 1) + 1)}
+            onClick={() => setPage((current) => current + 1)}
           >
             Next
           </button>

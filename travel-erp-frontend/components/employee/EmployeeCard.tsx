@@ -5,9 +5,11 @@ import { Employee } from '../../../backend/modules/employee/employee.services'
 interface EmployeeCardProps {
   setIsModalOpen: (isOpen: boolean) => void
   onEdit: (employee: Employee) => void
+  onDelete: (employee: Employee) => void
+  isDeleting?: boolean
   employee?: Employee
 }
-const EmployeeCard = ({ setIsModalOpen, onEdit, employee }: EmployeeCardProps) => {
+const EmployeeCard = ({ setIsModalOpen, onEdit, onDelete, isDeleting = false, employee }: EmployeeCardProps) => {
   return (
     <div className="flex">
       <div
@@ -62,9 +64,12 @@ const EmployeeCard = ({ setIsModalOpen, onEdit, employee }: EmployeeCardProps) =
             <Edit2 className="h-3.5 w-3.5" />
           </button>
           <button
-            // onClick={() => handleDelete(emp.id, emp.name)}
+            disabled={isDeleting || !employee?.id}
+            onClick={() => {
+              if (employee) void onDelete(employee)
+            }}
             className="p-1.5 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded text-rose-600 transition-all cursor-pointer"
-            title="Delete employee"
+            title={isDeleting ? 'Deleting employee...' : 'Delete employee'}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
