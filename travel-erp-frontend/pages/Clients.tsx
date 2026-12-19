@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, Search, RefreshCw } from 'lucide-react'
 import DataTable from '../components/client/DataTable'
 import { getClientColumns, ClientColumnsProps } from '../components/client/ClientColums'
@@ -13,6 +13,17 @@ export default function Clients() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [selectedClientId, setSelectedClientId] = useState<string | undefined>(undefined)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredClients = useMemo(() => {
+    const query = searchTerm.trim().toLocaleLowerCase()
+    if (!query) return clients
+
+    return clients.filter((client) =>
+      [client.name, client.email, client.passportNumber, client.phone, client.address]
+        .some((value) => value?.toLocaleLowerCase().includes(query)),
+    )
+  }, [clients, searchTerm])
 
   const handleEdit = (client: ClientColumnsProps) => {
     setSelectedClientId(client.id)
@@ -56,7 +67,9 @@ export default function Clients() {
           </span>
           <input
             type="text"
-            placeholder="Search employee by name, designation, email..."
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            placeholder="Search clients by name, email, passport, phone, or address..."
             className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/10 focus:border-emerald-500"
           />
         </div>
@@ -72,7 +85,7 @@ export default function Clients() {
 
       {error && <p className="text-sm text-rose-700" role="alert">Unable to load clients.</p>}
       {isLoading && <p className="text-sm text-slate-500">Loading clients...</p>}
-      <DataTable columns={columns} data={clients} />
+      <DataTable columns={columns} data={filteredClients} />
 
       {isModalOpen && <AddClientModal setIsModalOpen={setIsModalOpen} />}
       {isEditModalOpen && <EditClientModal id={selectedClientId} setIsModalOpen={setIsEditModalOpen} />}

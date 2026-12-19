@@ -7,6 +7,7 @@ import InvoicePdfModal from '../components/invoice/InvoicePdfModal'
 import { useInvoices, useDeleteInvoice } from '../hooks/useInvoices'
 import { useCreatePayment, type PaymentInput } from '../hooks/usePayments'
 import { getApiErrorMessage } from '../hooks/apiResponse'
+import { calculateInvoiceLedgerTotals } from '../../backend/modules/invoice/invoice.calculations'
 
 type PaymentFormValues = Omit<PaymentInput, 'invoiceId'>
 
@@ -117,23 +118,7 @@ export default function InvoiceLedger() {
     }
   }
 
-  // Ledger-wide quick stats — sum totalClientPrice / totalProfit across all loaded invoices
-  const ledgerTotals = invoices.reduce(
-    (acc, inv) => {
-      if (inv.type === 'REFUND') {
-        const refundAmount = inv.totalClientPrice ?? inv.billing?.netTotal ?? 0
-        return {
-          sales: acc.sales - refundAmount,
-          profit: acc.profit - refundAmount,
-        }
-      }
-      return {
-        sales: acc.sales + (inv.totalClientPrice ?? inv.billing?.netTotal ?? 0),
-        profit: acc.profit + (inv.totalProfit ?? inv.billing?.totalProfit ?? 0),
-      }
-    },
-    { sales: 0, profit: 0 },
-  )
+  const ledgerTotals = calculateInvoiceLedgerTotals(invoices)
 
   const filteredInvoices = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -280,8 +265,9 @@ export default function InvoiceLedger() {
                 const isRefund = inv.type === 'REFUND'
                 const revenue = inv.totalClientPrice ?? inv.billing?.netTotal ?? 0
                 const profitVal = inv.totalProfit ?? inv.billing?.totalProfit ?? 0
-                const paidAmount = inv.payments?.reduce((sum, payment) => sum + payment.amount, 0) || 0
-                const dueAmount = Math.max(revenue - paidAmount, 0)
+                const paidAmount =
+                  inv.netReceived ?? inv.payments?.reduce((sum, payment) => sum + payment.amount, 0) ?? 0
+                const dueAmount = inv.dueAmount ?? revenue - paidAmount
 
                 const passengers = inv.passengers ?? []
                 const primaryPax = passengers[0]
@@ -359,13 +345,15 @@ export default function InvoiceLedger() {
                           >
                             <FileText className="h-4 w-4" />
                           </button>
-                          <button
-                            onClick={() => openPaymentForm(inv)}
-                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                            title={`Record payment; due ৳${dueAmount.toLocaleString()}`}
-                          >
-                            <DollarSign className="h-4 w-4" />
-                          </button>
+                          {!isRefund && (
+                            <button
+                              onClick={() => openPaymentForm(inv)}
+                              className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                              title={`Record payment; due ৳${dueAmount.toLocaleString()}`}
+                            >
+                              <DollarSign className="h-4 w-4" />
+                            </button>
+                          )}
                           <button
                             onClick={() => deleteInvoice(inv)}
                             disabled={deleteInvoiceMutation.isPending}

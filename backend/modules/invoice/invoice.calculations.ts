@@ -257,11 +257,11 @@ export const calculateHotelVisaFinancials = ({
   const hotelMultiplier = Math.max(1, nights) * Math.max(1, customerCount);
   const purchaseCost =
     bookingType === "Hotel"
-      ? (serviceCost || hotelCost) * hotelMultiplier
+      ? hotelCost * hotelMultiplier + serviceCost * Math.max(1, customerCount)
       : visaCost;
   const clientPrice =
     bookingType === "Hotel"
-      ? (serviceSale || hotelSale) * hotelMultiplier
+      ? hotelSale * hotelMultiplier + serviceSale * Math.max(1, customerCount)
       : visaSale;
 
   return {
@@ -338,23 +338,122 @@ export const calculateTourPackageFinancials = ({
   };
 };
 
+type RefundAccountingTransaction = {
+  amount: number;
+  method?: string | null;
+  bankChannel?: string | null;
+};
+
+export const calculateInvoiceRefundAccounting = ({
+  totalClientPrice,
+  totalProfit,
+  payments,
+  refunds,
+}: {
+  totalClientPrice: number | null;
+  totalProfit: number | null;
+  payments: RefundAccountingTransaction[];
+  refunds: RefundAccountingTransaction[];
+}) => {
+  const refundedAmount = roundMoney(
+    refunds.reduce((total, refund) => total + refund.amount, 0),
+  );
+  const netSales = roundMoney(
+    Math.max((totalClientPrice ?? 0) - refundedAmount, 0),
+  );
+  const netProfit = roundMoney(
+    Math.max((totalProfit ?? 0) - refundedAmount, 0),
+  );
+  const netReceived = roundMoney(
+    Math.max(
+      payments.reduce((total, payment) => total + payment.amount, 0) -
+        refundedAmount,
+      0,
+    ),
+  );
+  const sumMethod = (
+    transactions: RefundAccountingTransaction[],
+    method: string,
+    bankChannel?: string,
+  ) =>
+    transactions.reduce((total, transaction) => {
+      if (transaction.method?.toUpperCase() !== method) return total;
+      if (
+        bankChannel &&
+        !(transaction.bankChannel ?? "")
+          .trim()
+          .toUpperCase()
+          .includes(bankChannel)
+      ) {
+        return total;
+      }
+      return total + transaction.amount;
+    }, 0);
+  const netByMethod = (method: string, bankChannel?: string) =>
+    roundMoney(
+      sumMethod(payments, method, bankChannel) -
+        sumMethod(refunds, method, bankChannel),
+    );
+
+  return {
+    totalClientPrice: netSales,
+    totalProfit: netProfit,
+    netReceived,
+    dueAmount: roundMoney(netSales - netReceived),
+    refundedAmount,
+    cash: netByMethod("CASH"),
+    bankBrac: netByMethod("BANK", "BRAC"),
+    bankPubali: netByMethod("BANK", "PUBALI"),
+    bankDbbl: netByMethod("BANK", "DBBL"),
+  };
+};
+
 export const calculateRefundAdjustedTotals = (
   totalClientPrice: number | null,
   totalProfit: number | null,
   refunds: { amount: number }[],
 ) => {
-  const refundedAmount = refunds.reduce(
-    (total, refund) => total + refund.amount,
-    0,
-  );
+  const { totalClientPrice: netSales, totalProfit: netProfit } =
+    calculateInvoiceRefundAccounting({
+      totalClientPrice,
+      totalProfit,
+      payments: [],
+      refunds,
+    });
 
-  return {
-    totalClientPrice: Math.max((totalClientPrice ?? 0) - refundedAmount, 0),
-    totalProfit: Math.max((totalProfit ?? 0) - refundedAmount, 0),
-  };
+  return { totalClientPrice: netSales, totalProfit: netProfit };
 };
 
 export const calculateRefundLedgerTotals = (amount: number) => ({
   totalClientPrice: amount,
   totalProfit: amount,
 });
+
+export const calculateInvoiceLedgerTotals = (
+  invoices: {
+    type: string;
+    totalClientPrice?: number | null;
+    totalProfit?: number | null;
+    billing?: {
+      netTotal?: number | null;
+      totalProfit?: number | null;
+    } | null;
+  }[],
+) =>
+  invoices.reduce(
+    (totals, invoice) => {
+      if (invoice.type === "REFUND") {
+        return totals;
+      }
+
+      return {
+        sales:
+          totals.sales +
+          (invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0),
+        profit:
+          totals.profit +
+          (invoice.totalProfit ?? invoice.billing?.totalProfit ?? 0),
+      };
+    },
+    { sales: 0, profit: 0 },
+  );

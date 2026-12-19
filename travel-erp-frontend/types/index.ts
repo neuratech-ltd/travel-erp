@@ -32,6 +32,7 @@ export interface Passenger {
   passportExpiryDate?: string
 
   ticketNo?: string
+  originalTicketNo?: string
   pnr?: string
   route?: string
   class?: string
@@ -41,6 +42,9 @@ export interface Passenger {
   ticketingRemarks?: string
 
   baseFare?: number
+  penalties?: number
+  fareDifference?: number
+  taxDifference?: number
   taxesCommission?: number
   aitTax?: number
   commissionPct?: number
@@ -62,6 +66,7 @@ export interface Invoice {
   status: InvoiceStatus
 
   issueDate: string // renamed from salesDate; dueDate removed entirely
+  originalInvoiceNo?: string
 
   createdAt?: string
   updatedAt?: string
@@ -101,6 +106,8 @@ export interface Invoice {
   totalDiscount?: number
   totalExtraFee?: number
   totalProfit?: number
+  netReceived?: number
+  dueAmount?: number
 
   // -----------------------------
   // Tour Package Composite Types

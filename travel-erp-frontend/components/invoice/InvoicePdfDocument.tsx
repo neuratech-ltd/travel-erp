@@ -78,8 +78,9 @@ const PassengerRow = ({ passenger }: { passenger: Passenger }) => (
 export default function InvoicePdfDocument({ invoice }: { invoice: Invoice }) {
   const passengers = invoice.passengers ?? []
   const revenue = invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0
-  const paid = invoice.payments?.reduce((sum, payment) => sum + payment.amount, 0) ?? 0
-  const due = Math.max(revenue - paid, 0)
+  const paid =
+    invoice.netReceived ?? invoice.payments?.reduce((sum, payment) => sum + payment.amount, 0) ?? 0
+  const due = invoice.dueAmount ?? revenue - paid
 
   return (
     <Document title={`Invoice ${invoice.invoiceNo}`} author="Travel ERP">
@@ -125,6 +126,12 @@ export default function InvoicePdfDocument({ invoice }: { invoice: Invoice }) {
               <Text style={styles.label}>Reference by</Text>
               <Text style={styles.value}>{display(invoice.reference?.name)}</Text>
             </View>
+            {invoice.originalInvoiceNo && (
+              <View style={styles.metaItem}>
+                <Text style={styles.label}>Original invoice</Text>
+                <Text style={styles.value}>{display(invoice.originalInvoiceNo)}</Text>
+              </View>
+            )}
             <View style={styles.metaItem}>
               <Text style={styles.label}>Airline / vendor</Text>
               <Text style={styles.value}>
@@ -157,6 +164,14 @@ export default function InvoicePdfDocument({ invoice }: { invoice: Invoice }) {
           ) : (
             <Text style={styles.notes}>Passenger details were not provided for this invoice.</Text>
           )}
+          {invoice.type === 'REISSUE' &&
+            passengers.map((passenger, index) => (
+              <Text key={`${passenger.paxName}-${index}`} style={styles.notes}>
+                {passenger.paxName}: Original ticket {display(passenger.originalTicketNo)} · New ticket{' '}
+                {display(passenger.ticketNo)} · Penalty {money(passenger.penalties)} · Fare difference{' '}
+                {money(passenger.fareDifference)} · Tax difference {money(passenger.taxDifference)}
+              </Text>
+            ))}
           {invoice.ticketInfo && (
             <Text style={styles.notes}>
               Ticket reference: {display(invoice.ticketInfo.ticketNo)} · PNR: {display(invoice.ticketInfo.pnr)} · Route:{' '}

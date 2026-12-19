@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { InvoiceStatus, PaymentMethod } from "@prisma/client";
+import { calculateInvoiceRefundAccounting } from "../invoice/invoice.calculations.js";
 
 export interface CreatePaymentInput {
   amount: number;
@@ -79,17 +80,13 @@ const createPayment = async (
     });
     if (!invoice) throw new Error("Invoice not found");
 
-    const originalTotal = getInvoiceTotal(invoice);
-    const refunded = invoice.refunds.reduce(
-      (sum, refund) => sum + refund.amount,
-      0,
-    );
-    const total = Math.max(originalTotal - refunded, 0);
-    const received = invoice.payments.reduce(
-      (sum, payment) => sum + payment.amount,
-      0,
-    );
-    if (received + amount > total)
+    const accounting = calculateInvoiceRefundAccounting({
+      totalClientPrice: getInvoiceTotal(invoice),
+      totalProfit: invoice.totalProfit,
+      payments: invoice.payments,
+      refunds: invoice.refunds,
+    });
+    if (amount > accounting.dueAmount)
       throw new Error("Payment cannot exceed the invoice balance");
 
     return prisma.$transaction(async (transaction) => {
@@ -107,9 +104,20 @@ const createPayment = async (
         },
       });
 
+      const updatedAccounting = calculateInvoiceRefundAccounting({
+        totalClientPrice: getInvoiceTotal(invoice),
+        totalProfit: invoice.totalProfit,
+        payments: [...invoice.payments, newPayment],
+        refunds: invoice.refunds,
+      });
       await transaction.invoice.update({
         where: { id: invoiceId },
-        data: { status: getInvoiceStatus(total, received + amount) },
+        data: {
+          status: getInvoiceStatus(
+            updatedAccounting.totalClientPrice,
+            updatedAccounting.netReceived,
+          ),
+        },
       });
 
       return newPayment;

@@ -4,6 +4,7 @@ import {
   Accommodation,
   Billing,
   InvoiceContact,
+  InvoiceType,
   Passenger,
   PassportInfo,
   TicketInfo,
@@ -12,6 +13,7 @@ import {
 
 interface ExpandedDetailsProps {
   inv: {
+    type?: InvoiceType
     payments?: {
       id: string
       amount: number
@@ -20,6 +22,7 @@ interface ExpandedDetailsProps {
       receivedDate: string
       remarks?: string
     }[]
+    originalInvoiceNo?: string
     passengers?: Passenger[]
     passportInfo?: PassportInfo
     client?: InvoiceContact
@@ -66,6 +69,12 @@ const ExpandedDetails = ({ inv }: ExpandedDetailsProps) => {
                 <span className="text-slate-700">{inv.client?.email || 'N/A'}</span>
               </div>
             </div>
+            {inv.originalInvoiceNo && (
+              <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3">
+                <span className="text-indigo-500 block font-medium">Original Invoice No:</span>
+                <span className="font-bold text-indigo-900">{inv.originalInvoiceNo}</span>
+              </div>
+            )}
 
             {passengers.length > 0 && (
               <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
@@ -87,6 +96,40 @@ const ExpandedDetails = ({ inv }: ExpandedDetailsProps) => {
                           {pax.passportNo || 'N/A'}
                         </span>
                       </div>
+                      {inv.type === 'VISA' && (
+                        <>
+                          {pax.dob && (
+                            <div>
+                              <span className="text-slate-400 block font-medium">Date of Birth:</span>{' '}
+                              <span className="text-slate-700">{pax.dob}</span>
+                            </div>
+                          )}
+                          {pax.contactNo && (
+                            <div>
+                              <span className="text-slate-400 block font-medium">Contact Number:</span>{' '}
+                              <span className="text-slate-700">{pax.contactNo}</span>
+                            </div>
+                          )}
+                          {pax.email && (
+                            <div className="col-span-2">
+                              <span className="text-slate-400 block font-medium">Email:</span>{' '}
+                              <span className="text-slate-700">{pax.email}</span>
+                            </div>
+                          )}
+                          {pax.passportIssueDate && (
+                            <div>
+                              <span className="text-slate-400 block font-medium">Passport Issue Date:</span>{' '}
+                              <span className="text-slate-700">{pax.passportIssueDate}</span>
+                            </div>
+                          )}
+                          {pax.passportExpiryDate && (
+                            <div>
+                              <span className="text-slate-400 block font-medium">Passport Expiry Date:</span>{' '}
+                              <span className="text-slate-700">{pax.passportExpiryDate}</span>
+                            </div>
+                          )}
+                        </>
+                      )}
                       {pax.pnr && (
                         <div>
                           <span className="text-slate-400 block font-medium">PNR:</span>{' '}
@@ -95,8 +138,16 @@ const ExpandedDetails = ({ inv }: ExpandedDetailsProps) => {
                       )}
                       {pax.ticketNo && (
                         <div>
-                          <span className="text-slate-400 block font-medium">Ticket No:</span>{' '}
+                          <span className="text-slate-400 block font-medium">
+                            {inv.type === 'REISSUE' ? 'New Ticket No:' : 'Ticket No:'}
+                          </span>{' '}
                           <span className="text-slate-800 font-mono font-medium">{pax.ticketNo}</span>
+                        </div>
+                      )}
+                      {pax.originalTicketNo && (
+                        <div>
+                          <span className="text-slate-400 block font-medium">Original Ticket No:</span>{' '}
+                          <span className="text-slate-800 font-mono font-medium">{pax.originalTicketNo}</span>
                         </div>
                       )}
                       {pax.route && (
@@ -125,6 +176,15 @@ const ExpandedDetails = ({ inv }: ExpandedDetailsProps) => {
                       </span>
                       <span className="text-emerald-600 font-bold">Profit ৳{(pax.profit ?? 0).toLocaleString()}</span>
                     </div>
+                    {(pax.penalties !== undefined ||
+                      pax.fareDifference !== undefined ||
+                      pax.taxDifference !== undefined) && (
+                      <div className="border-t border-dashed border-slate-200 pt-1.5 text-2xs text-slate-500">
+                        Penalty ৳{(pax.penalties ?? 0).toLocaleString()} · Fare difference ৳
+                        {(pax.fareDifference ?? 0).toLocaleString()} · Tax difference ৳
+                        {(pax.taxDifference ?? 0).toLocaleString()}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

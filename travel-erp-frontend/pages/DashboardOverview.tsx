@@ -173,6 +173,7 @@ export default function DashboardOverview() {
   const clientSummary = useMemo(() => {
     const grouped = new Map<string, { sales: number; profit: number }>()
     invoices.forEach((invoice) => {
+      if (invoice.type === 'REFUND') return
       const name = invoice.client?.name ?? 'Unknown Client'
       const current = grouped.get(name) ?? { sales: 0, profit: 0 }
       current.sales += invoiceSale(invoice)
@@ -185,6 +186,7 @@ export default function DashboardOverview() {
   const vendorSummary = useMemo(() => {
     const grouped = new Map<string, { cost: number; iataCode?: string }>()
     invoices.forEach((invoice) => {
+      if (invoice.type === 'REFUND') return
       const name = invoice.vendor?.name ?? invoice.airline ?? 'Unassigned Vendor'
       const current = grouped.get(name) ?? { cost: 0, iataCode: invoice.vendor?.iataCode }
       current.cost += invoiceCost(invoice)

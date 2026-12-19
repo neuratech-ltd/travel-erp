@@ -17,8 +17,12 @@ const sendCreateResponse = async (res: Response, handler: () => Promise<any>) =>
     return res.status(201).json({ success: true, data: invoice })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to create invoice'
-    const statusCode =
-      message.toLowerCase().includes('required') || message.toLowerCase().includes('invalid') ? 400 : 500
+    const normalizedMessage = message.toLowerCase()
+    const statusCode = normalizedMessage.includes('duplicate') || normalizedMessage.includes('already used')
+      ? 409
+      : normalizedMessage.includes('required') || normalizedMessage.includes('invalid')
+        ? 400
+        : 500
 
     console.error('Error creating invoice:', error)
     return res.status(statusCode).json({ success: false, message })

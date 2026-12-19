@@ -5,8 +5,8 @@ import {
   calculateHotelVisaFinancials,
   calculatePassengerFinancials,
   calculatePassengerRollups,
+  calculateInvoiceRefundAccounting,
   calculateReissueInvoiceFinancials,
-  calculateRefundAdjustedTotals,
   calculateRefundLedgerTotals,
   calculateReissueFinancials,
   calculateTourPackageFinancials,
@@ -53,6 +53,7 @@ interface PassengerInput {
   passportExpiryDate?: DateLike;
 
   ticketNo?: string;
+  originalTicketNo?: string;
   pnr: string;
   route?: string;
   class?: string;
@@ -90,6 +91,7 @@ interface ReissuePassengerInput extends Omit<PassengerInput, "baseFare" | "clien
 
 interface ReissueInputs extends BaseInvoiceInputs {
   airline?: string;
+  originalInvoiceNo?: string;
   passengers: ReissuePassengerInput[];
   penalties?: NumericLike;
   fareDifference?: NumericLike;
@@ -111,6 +113,12 @@ interface HotelVisaInputs extends BaseInvoiceInputs {
   visaSale?: NumericLike;
   route?: string;
   paxName?: string;
+  passportNo?: string;
+  contactNo?: string;
+  email?: string;
+  dob?: DateLike;
+  passportIssueDate?: DateLike;
+  passportExpiryDate?: DateLike;
   clientPrice?: NumericLike;
   purchasePrice?: NumericLike;
   profit?: NumericLike;
@@ -422,6 +430,7 @@ export const buildPassengerRecord = (
     passportIssueDate: toDate(p.passportIssueDate),
     passportExpiryDate: toDate(p.passportExpiryDate),
     ticketNo: p.ticketNo,
+    originalTicketNo: p.originalTicketNo,
     pnr: p.pnr,
     route: p.route,
     class: p.class,
@@ -430,6 +439,12 @@ export const buildPassengerRecord = (
     returnDate: toDate(p.returnDate),
     ticketingRemarks: p.ticketingRemarks,
     baseFare,
+    penalties:
+      p.penalties === undefined ? undefined : toNumber(p.penalties),
+    fareDifference:
+      p.fareDifference === undefined ? undefined : toNumber(p.fareDifference),
+    taxDifference:
+      p.taxDifference === undefined ? undefined : toNumber(p.taxDifference),
     taxesCommission,
     aitTax,
     commissionPct,
@@ -516,7 +531,7 @@ export async function createReissueInvoice(data: ReissueInputs) {
     : undefined;
   const baseData = await buildCoreInvoiceData(data, InvoiceType.REISSUE);
 
-  await assertPnrsUnique(data.passengers.map((p) => p.pnr));
+  // PNRs can be reused during an exchange; new ticket numbers remain unique.
   await assertTicketNumbersUnique(data.passengers.map((p) => p.ticketNo ?? ""));
   const reissueFinancials = calculateReissueInvoiceFinancials(
     data.passengers.map((passenger) => ({
@@ -544,6 +559,7 @@ export async function createReissueInvoice(data: ReissueInputs) {
   return prisma.invoice.create({
     data: {
       ...baseData,
+      originalInvoiceNo: data.originalInvoiceNo?.trim() || undefined,
       vendorId,
       airline: data.airline,
       passengers,
@@ -556,6 +572,15 @@ export async function createReissueInvoice(data: ReissueInputs) {
 // CREATE: HOTEL / VISA (unchanged shape, renames applied)
 // ---------------------------------------------------------------
 export async function createHotelVisaInvoice(data: HotelVisaInputs) {
+  if (data.bookingType === "Visa") {
+    if (!data.paxName?.trim()) {
+      throw new Error("Visa applicant name is required");
+    }
+    if (!data.passportNo?.trim()) {
+      throw new Error("Visa applicant passport number is required");
+    }
+  }
+
   const baseData = await buildCoreInvoiceData(
     data,
     data.bookingType === "Hotel" ? InvoiceType.HOTEL : InvoiceType.VISA,
@@ -590,6 +615,12 @@ export async function createHotelVisaInvoice(data: HotelVisaInputs) {
         ? [
             {
               paxName: data.paxName,
+              passportNo: data.passportNo,
+              contactNo: data.contactNo,
+              email: data.email,
+              dob: toDate(data.dob),
+              passportIssueDate: toDate(data.passportIssueDate),
+              passportExpiryDate: toDate(data.passportExpiryDate),
               clientPrice: financials.clientPrice,
               purchaseCost: financials.purchaseCost,
               profit: financials.profit,
@@ -793,18 +824,20 @@ export const getAllInvoices = async () => {
   });
 
   const ledgerEntries = invoices.flatMap((invoice) => {
-    if (!invoice.refunds.length) return [invoice];
-
     const originalAmount =
       invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0;
-    const adjustedTotals = calculateRefundAdjustedTotals(
-      originalAmount,
-      invoice.totalProfit,
-      invoice.refunds,
-    );
+    const adjustedTotals = calculateInvoiceRefundAccounting({
+      totalClientPrice: originalAmount,
+      totalProfit: invoice.totalProfit,
+      payments: invoice.payments,
+      refunds: invoice.refunds,
+    });
     const adjustedInvoice = {
       ...invoice,
-      ...adjustedTotals,
+      totalClientPrice: adjustedTotals.totalClientPrice,
+      totalProfit: adjustedTotals.totalProfit,
+      netReceived: adjustedTotals.netReceived,
+      dueAmount: adjustedTotals.dueAmount,
     };
 
     const refundEntries = invoice.refunds.map((refund) => ({
@@ -826,6 +859,8 @@ export const getAllInvoices = async () => {
       refunds: [refund],
       passengers: [],
       billing: null,
+      netReceived: 0,
+      dueAmount: 0,
     }));
 
     return [adjustedInvoice, ...refundEntries];

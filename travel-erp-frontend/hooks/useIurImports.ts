@@ -14,6 +14,7 @@ export interface IurImport {
   parsedData: { records: Array<{ type: string; raw: string }> } | null
   extractedData: {
     invoice?: Record<string, string | number | null | undefined> & {
+      invoiceNo?: string | null
       clientPrice?: number | null
       baseFare?: number | null
       ticketNo?: string | null

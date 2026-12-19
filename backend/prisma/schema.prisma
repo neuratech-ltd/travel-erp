@@ -222,7 +222,8 @@ type Passenger {
   passportExpiryDate DateTime?
 
   ticketNo         String?
-  pnr              String? // 6-digit, validated + uniqueness-checked in service layer
+  originalTicketNo String?
+  pnr              String? // Validated in the service layer; uniqueness depends on invoice type
   route            String?
   class            String?
   segment          String?
@@ -231,6 +232,9 @@ type Passenger {
   ticketingRemarks String?
 
   baseFare             Float?
+  penalties            Float?
+  fareDifference       Float?
+  taxDifference        Float?
   taxesCommission      Float?
   aitTax               Float? // renamed from airTax — Advance Income Tax
   commissionPct        Float?
@@ -244,13 +248,14 @@ type Passenger {
 }
 
 model Invoice {
-  id        String        @id @default(auto()) @map("_id") @db.ObjectId
-  invoiceNo String        @unique // now system-generated, never client input
-  status    InvoiceStatus @default(UNPAID)
-  type      InvoiceType
-  issueDate DateTime // renamed from salesDate; dueDate removed entirely
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  id                String        @id @default(auto()) @map("_id") @db.ObjectId
+  invoiceNo         String        @unique // now system-generated, never client input
+  status            InvoiceStatus @default(UNPAID)
+  type              InvoiceType
+  issueDate         DateTime // renamed from salesDate; dueDate removed entirely
+  originalInvoiceNo String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   clientId    String   @db.ObjectId
   client      Client   @relation(fields: [clientId], references: [id])

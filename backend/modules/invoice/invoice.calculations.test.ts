@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateHotelVisaFinancials,
+  calculateInvoiceRefundAccounting,
+  calculateInvoiceLedgerTotals,
   calculateNonCommissionFinancials,
   calculatePassengerFinancials,
   calculatePassengerRollups,
@@ -10,7 +12,10 @@ import {
   calculateReissueInvoiceFinancials,
   calculateTourPackageFinancials,
 } from "./invoice.calculations.js";
-import { buildPassengerRecord } from "./invoice.services.js";
+import {
+  buildPassengerRecord,
+  createHotelVisaInvoice,
+} from "./invoice.services.js";
 
 test("non-commission preview matches saved passenger and invoice totals", () => {
   const preview = calculateNonCommissionFinancials({
@@ -90,6 +95,9 @@ test("reissue profit is client price minus purchase cost without reapplying adju
     {
       paxName: "Test Passenger",
       pnr: "REI123",
+      originalTicketNo: "OLD-REI-123",
+      journeyDate: "2026-04-04",
+      returnDate: "2026-04-12",
       baseFare: 0,
       clientPrice: 0,
       penalties: 1_500,
@@ -106,6 +114,12 @@ test("reissue profit is client price minus purchase cost without reapplying adju
   assert.equal(preview.totalClientPrice, 5_800);
   assert.equal(preview.totalProfit, 800);
   assert.equal(savedPassenger.profit, 800);
+  assert.equal(savedPassenger.originalTicketNo, "OLD-REI-123");
+  assert.equal(savedPassenger.penalties, 1_500);
+  assert.equal(savedPassenger.fareDifference, 3_000);
+  assert.equal(savedPassenger.taxDifference, 500);
+  assert.equal(savedPassenger.journeyDate?.toISOString().slice(0, 10), "2026-04-04");
+  assert.equal(savedPassenger.returnDate?.toISOString().slice(0, 10), "2026-04-12");
   assert.equal(savedPassenger.purchaseCost, preview.passengerFinancials[0].purchaseCost);
   assert.equal(savedPassenger.clientPrice, preview.passengerFinancials[0].clientPrice);
   assert.equal(savedPassenger.profit, preview.passengerFinancials[0].profit);
@@ -118,12 +132,11 @@ test("hotel and visa booking calculations use their shared financial helper", ()
   const hotel = calculateHotelVisaFinancials({
     bookingType: "Hotel",
     hotelServices: [
-      { costPrice: 100, salePrice: 200 },
-      { costPrice: 50, salePrice: 100 },
+      { costPrice: 500, salePrice: 800 },
     ],
-    hotelCost: 0,
-    hotelSale: 0,
-    nights: 2,
+    hotelCost: 4_000,
+    hotelSale: 5_000,
+    nights: 3,
     customerCount: 2,
     visaCost: 0,
     visaSale: 0,
@@ -143,8 +156,28 @@ test("hotel and visa booking calculations use their shared financial helper", ()
     extraFee: 20,
   });
 
-  assert.deepEqual(hotel, { purchaseCost: 600, clientPrice: 1_200, profit: 600 });
+  assert.deepEqual(hotel, {
+    purchaseCost: 25_000,
+    clientPrice: 31_600,
+    profit: 6_600,
+  });
   assert.deepEqual(visa, { purchaseCost: 400, clientPrice: 600, profit: 170 });
+});
+
+test("visa invoices require applicant name and passport number", async () => {
+  await assert.rejects(
+    () => createHotelVisaInvoice({ bookingType: "Visa", issueDate: new Date() }),
+    /Visa applicant name is required/,
+  );
+  await assert.rejects(
+    () =>
+      createHotelVisaInvoice({
+        bookingType: "Visa",
+        issueDate: new Date(),
+        paxName: "Test Applicant",
+      }),
+    /Visa applicant passport number is required/,
+  );
 });
 
 test("tour-package billing totals derive from component prices and adjustments", () => {
@@ -181,4 +214,50 @@ test("refund adjustments use the centralized invoice ledger calculation", () => 
     totalClientPrice: 250,
     totalProfit: 250,
   });
+});
+
+test("refund accounting nets sales, profit and receipts once and reconciles due", () => {
+  const fullReceipt = calculateInvoiceRefundAccounting({
+    totalClientPrice: 13_000,
+    totalProfit: 1_970,
+    payments: [{ amount: 13_000, method: "CASH" }],
+    refunds: [{ amount: 1_000, method: "CASH" }],
+  });
+
+  assert.equal(fullReceipt.totalClientPrice, 12_000);
+  assert.equal(fullReceipt.totalProfit, 970);
+  assert.equal(fullReceipt.netReceived, 12_000);
+  assert.equal(fullReceipt.dueAmount, 0);
+  assert.equal(fullReceipt.cash, 12_000);
+  assert.equal(
+    fullReceipt.totalClientPrice - fullReceipt.netReceived,
+    fullReceipt.dueAmount,
+  );
+
+  const refundedPartialReceipt = calculateInvoiceRefundAccounting({
+    totalClientPrice: 51_000,
+    totalProfit: 15_000,
+    payments: [{ amount: 11_000, method: "BANK", bankChannel: "BRAC" }],
+    refunds: [{ amount: 11_000, method: "BANK", bankChannel: "BRAC" }],
+  });
+
+  assert.equal(refundedPartialReceipt.totalClientPrice, 40_000);
+  assert.equal(refundedPartialReceipt.netReceived, 0);
+  assert.equal(refundedPartialReceipt.dueAmount, 40_000);
+  assert.equal(refundedPartialReceipt.bankBrac, 0);
+  assert.equal(
+    refundedPartialReceipt.totalClientPrice -
+      refundedPartialReceipt.netReceived,
+    refundedPartialReceipt.dueAmount,
+  );
+});
+
+test("ledger totals exclude refund rows when invoice totals are already adjusted", () => {
+  assert.deepEqual(
+    calculateInvoiceLedgerTotals([
+      { type: "AIR_TICKET", totalClientPrice: 12_000, totalProfit: 970 },
+      { type: "REFUND", totalClientPrice: 1_000, totalProfit: 1_000 },
+    ]),
+    { sales: 12_000, profit: 970 },
+  );
 });

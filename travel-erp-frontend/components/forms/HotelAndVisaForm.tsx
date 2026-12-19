@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { ShieldAlert, Hotel, Ship, Plus, Trash2 } from 'lucide-react'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '../ui/combobox'
@@ -23,6 +23,7 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
     reset,
     formState: { errors },
   } = useForm<Record<string, string>>()
+  const formRef = useRef<HTMLFormElement>(null)
   const [hotelNights, setHotelNights] = useState(1)
   const [hotelCost, setHotelCost] = useState(0)
   const [hotelSale, setHotelSale] = useState(0)
@@ -79,12 +80,16 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
     return String(value).trim()
   }
 
-  const submitForm = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const submitForm = async () => {
+    const form = formRef.current
+    if (!form) {
+      setFormError('Unable to access the booking form.')
+      return
+    }
+
     setIsSubmitting(true)
     setFormError('')
 
-    const form = event.currentTarget
     const formData = new FormData(form)
     const invoiceData = {
       bookingType,
@@ -104,6 +109,14 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
       services: bookingType === 'Hotel' ? services : undefined,
       visaCountry: toStringValue(formData.get('visaCountry')),
       visaNo: toStringValue(formData.get('visaNo')),
+      passportNo: bookingType === 'Visa' ? toStringValue(formData.get('passportNo')) : undefined,
+      contactNo: bookingType === 'Visa' ? toStringValue(formData.get('contactNo')) : undefined,
+      email: bookingType === 'Visa' ? toStringValue(formData.get('email')) : undefined,
+      dob: bookingType === 'Visa' ? toStringValue(formData.get('dob')) : undefined,
+      passportIssueDate:
+        bookingType === 'Visa' ? toStringValue(formData.get('passportIssueDate')) : undefined,
+      passportExpiryDate:
+        bookingType === 'Visa' ? toStringValue(formData.get('passportExpiryDate')) : undefined,
       visaCost,
       visaSale,
     }
@@ -136,9 +149,7 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
   }
 
   const handleSubmit = validateForm(
-    (_values, event) => {
-      if (event) void submitForm(event as React.FormEvent<HTMLFormElement>)
-    },
+    () => void submitForm(),
     (formErrors) => {
       const message = Object.values(formErrors).find((fieldError) => fieldError?.message)?.message
       setFormError(typeof message === 'string' ? message : 'Please correct the highlighted form fields.')
@@ -146,7 +157,7 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
   )
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
+    <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
       <SuccessPopup
         open={successOpen}
         title="Booking invoice saved"
@@ -338,6 +349,62 @@ const HotelAndVisaForm = ({ bookingType, loading, employeesList, clientsList }: 
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs animate-fade-in">
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Applicant Name *</label>
+              <input
+                {...register('paxName', { required: 'Applicant name is required.' })}
+                type="text"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Passport Number *</label>
+              <input
+                {...register('passportNo', { required: 'Passport number is required.' })}
+                type="text"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Date of Birth</label>
+              <input
+                {...register('dob')}
+                type="date"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Contact Number</label>
+              <input
+                {...register('contactNo')}
+                type="tel"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Email</label>
+              <input
+                {...register('email')}
+                type="email"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Passport Issue Date</label>
+              <input
+                {...register('passportIssueDate')}
+                type="date"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 font-bold mb-1">Passport Expiry Date</label>
+              <input
+                {...register('passportExpiryDate')}
+                type="date"
+                className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+              />
+            </div>
             <div>
               <label className="block text-slate-500 font-bold mb-1">Visiting Country</label>
               <input

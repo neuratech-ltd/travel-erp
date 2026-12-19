@@ -33,7 +33,18 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
   const iurLookup = useIurImportByTicket()
   const { register, handleSubmit: validateForm } = useForm<Record<string, string>>()
   const [passengers, setPassengers] = useState([
-    { passengerName: '', ticketNo: '', pnr: '', route: '', penalties: 0, fareDifference: 0, taxDifference: 0 },
+    {
+      passengerName: '',
+      originalTicketNo: '',
+      ticketNo: '',
+      pnr: '',
+      route: '',
+      journeyDate: '',
+      returnDate: '',
+      penalties: 0,
+      fareDifference: 0,
+      taxDifference: 0,
+    },
   ])
   const [extraFee, setExtraFee] = useState(0)
   const [discount, setDiscount] = useState(0)
@@ -67,6 +78,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
 
       const value = (candidate: unknown) =>
         candidate === null || candidate === undefined || candidate === '' ? undefined : String(candidate)
+      const dateValue = (candidate: unknown) => value(candidate)?.slice(0, 10)
       const airlineNames: Record<string, string> = {
         BG: 'US-Bangla Airlines', EK: 'Emirates', QR: 'Qatar Airways', SQ: 'Singapore Airlines', TK: 'Turkish Airlines',
       }
@@ -79,7 +91,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
             ? {
                 ...passengerRow,
                 passengerName: value(invoice?.passengerName ?? passenger?.name) ?? passengerRow.passengerName,
-                ticketNo: value(invoice?.ticketNo ?? ticket?.number) ?? passengerRow.ticketNo,
+                originalTicketNo: value(invoice?.ticketNo ?? ticket?.number) ?? passengerRow.originalTicketNo,
                 pnr: value(invoice?.pnr ?? imported?.extractedData?.bookingReference) ?? passengerRow.pnr,
                 route:
                   value(invoice?.route) ??
@@ -87,18 +99,15 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
                     ? `${itinerary.origin}-${itinerary.destination}`
                     : undefined) ??
                   passengerRow.route,
+                journeyDate: dateValue(invoice?.journeyDate ?? itinerary?.date) ?? passengerRow.journeyDate,
+                returnDate: dateValue(invoice?.returnDate) ?? passengerRow.returnDate,
               }
             : passengerRow,
         ),
       )
       setIurMessage(`Loaded extracted data from ${imported.fileName}. Missing values were left unchanged.`)
       setFormValue('airline', airline)
-      setFormValue(
-        'route',
-        value(invoice?.route) ??
-          (itinerary?.origin && itinerary?.destination ? `${itinerary.origin}-${itinerary.destination}` : undefined),
-      )
-      setFormValue('pnr', value(invoice?.pnr ?? imported?.extractedData?.bookingReference))
+      setFormValue('originalInvoiceNo', value(invoice?.invoiceNo))
       if (invoice?.extraFee !== null && invoice?.extraFee !== undefined) setExtraFee(Number(invoice.extraFee) || 0)
       if (invoice?.discount !== null && invoice?.discount !== undefined) setDiscount(Number(invoice.discount) || 0)
     } catch (error) {
@@ -129,8 +138,13 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     return () => window.clearTimeout(timeout)
   }, [successOpen])
 
-  const submitForm = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
+  const submitForm = async () => {
+    const form = formRef.current
+    if (!form) {
+      setValidationError('Unable to access the reissue form.')
+      return
+    }
+
     const ticketNumbers = passengers.map((passenger) => passenger.ticketNo.trim()).filter(Boolean)
     if (new Set(ticketNumbers).size !== ticketNumbers.length) {
       setValidationError('Each passenger must have a unique ticket number.')
@@ -140,19 +154,21 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
     setValidationError('')
     setIsSubmitting(true)
 
-    const form = e.currentTarget
     const formData = new FormData(form)
 
     const invoiceData = {
       clientName: toStringValue(formData.get('clientName')),
       salesBy: toStringValue(formData.get('salesBy')),
-      salesDate: toStringValue(formData.get('salesDate')),
-      dueDate: toStringValue(formData.get('dueDate')),
+      issueDate: toStringValue(formData.get('issueDate')),
+      originalInvoiceNo: toStringValue(formData.get('originalInvoiceNo')) || undefined,
       passengers: passengers.map((passenger) => ({
         paxName: passenger.passengerName,
+        originalTicketNo: passenger.originalTicketNo,
         ticketNo: passenger.ticketNo,
         pnr: passenger.pnr,
         route: passenger.route,
+        journeyDate: passenger.journeyDate || undefined,
+        returnDate: passenger.returnDate || undefined,
         penalties: passenger.penalties,
         fareDifference: passenger.fareDifference,
         taxDifference: passenger.taxDifference,
@@ -160,8 +176,6 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
       extraFee,
       discount,
       airline: toStringValue(formData.get('airline')),
-      route: toStringValue(formData.get('route')),
-      pnr: toStringValue(formData.get('pnr')),
     }
 
     try {
@@ -174,7 +188,18 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
       setSuccessOpen(true)
       form.reset()
       setPassengers([
-        { passengerName: '', ticketNo: '', pnr: '', route: '', penalties: 0, fareDifference: 0, taxDifference: 0 },
+        {
+          passengerName: '',
+          originalTicketNo: '',
+          ticketNo: '',
+          pnr: '',
+          route: '',
+          journeyDate: '',
+          returnDate: '',
+          penalties: 0,
+          fareDifference: 0,
+          taxDifference: 0,
+        },
       ])
       setExtraFee(0)
       setDiscount(0)
@@ -188,9 +213,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
   }
 
   const handleSubmit = validateForm(
-    (_values, event) => {
-      if (event) void submitForm(event as React.FormEvent<HTMLFormElement>)
-    },
+    () => void submitForm(),
     () => setValidationError('Please complete all required fields.'),
   )
 
@@ -212,7 +235,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         onClose={() => setSuccessOpen(false)}
       />
 
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/60 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs">
+      <div className="bg-white p-6 rounded-2xl border border-slate-200/60 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
         <div>
           <label className="block text-slate-500 font-bold mb-1">Search Client *</label>
           <Combobox items={clientsList}>
@@ -246,9 +269,9 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
           </select>
         </div>
         <div>
-          <label className="block text-slate-500 font-bold mb-1">Sales Date</label>
+          <label className="block text-slate-500 font-bold mb-1">Invoice Date</label>
           <input
-            {...register('salesDate')}
+            {...register('issueDate')}
             type="date"
             // value={salesDate}
             // onChange={(e) => setSalesDate(e.target.value)}
@@ -256,12 +279,10 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
           />
         </div>
         <div>
-          <label className="block text-slate-500 font-bold mb-1">Due Date</label>
+          <label className="block text-slate-500 font-bold mb-1">Original Invoice No (Optional)</label>
           <input
-            {...register('dueDate')}
-            type="date"
-            // value={dueDate}
-            // onChange={(e) => setDueDate(e.target.value)}
+            {...register('originalInvoiceNo')}
+            placeholder="Reference to the replaced invoice"
             className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
           />
         </div>
@@ -287,24 +308,39 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
               )}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
-              {(['passengerName', 'ticketNo', 'pnr', 'route'] as const).map((field) => (
+              {(['passengerName', 'originalTicketNo', 'ticketNo', 'pnr', 'route'] as const).map((field) => (
                 <div key={field}>
                   {(() => {
                     const fieldRegistration = register(`passengers.${index}.${field}`, {
-                      required: `${field === 'passengerName' ? 'Passenger name' : field.toUpperCase()} is required.`,
+                      required:
+                        field === 'originalTicketNo'
+                          ? false
+                          : `${field === 'passengerName' ? 'Passenger name' : field.toUpperCase()} is required.`,
                     })
                     return (
                       <>
                   <label className="block text-slate-500 font-bold mb-1">
-                    {field === 'passengerName' ? 'Passenger Name *' : field.toUpperCase()}
+                    {field === 'passengerName'
+                      ? 'Passenger Name *'
+                      : field === 'originalTicketNo'
+                        ? 'Original Ticket No (IUR Lookup)'
+                        : field === 'ticketNo'
+                          ? 'New Ticket No *'
+                          : `${field.toUpperCase()}${field === 'pnr' || field === 'route' ? ' *' : ''}`}
                   </label>
                   <input
-                    list={iur.listId(field)}
+                    list={
+                      field === 'originalTicketNo'
+                        ? iur.listId('ticketNo')
+                        : field === 'ticketNo'
+                          ? undefined
+                          : iur.listId(field)
+                    }
                     value={passenger[field]}
                     {...fieldRegistration}
                     onChange={(event) =>
                       (fieldRegistration.onChange(event),
-                      field === 'ticketNo'
+                      field === 'originalTicketNo'
                         ? (setPassengers(
                             passengers.map((row, rowIndex) =>
                               rowIndex === index ? { ...row, [field]: event.target.value } : row,
@@ -345,6 +381,27 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
                 Purchase: ৳{totals.passengerFinancials[index]?.purchaseCost.toFixed(2)}
               </div>
             </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              {(['journeyDate', 'returnDate'] as const).map((field) => (
+                <div key={field}>
+                  <label className="block text-slate-500 font-bold mb-1">
+                    {field === 'journeyDate' ? 'New Journey Date' : 'New Return Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={passenger[field]}
+                    onChange={(event) =>
+                      setPassengers(
+                        passengers.map((row, rowIndex) =>
+                          rowIndex === index ? { ...row, [field]: event.target.value } : row,
+                        ),
+                      )
+                    }
+                    className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         ))}
         <button
@@ -354,9 +411,12 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
               ...passengers,
               {
                 passengerName: '',
+                originalTicketNo: '',
                 ticketNo: '',
                 pnr: '',
                 route: '',
+                journeyDate: '',
+                returnDate: '',
                 penalties: 0,
                 fareDifference: 0,
                 taxDifference: 0,
@@ -367,7 +427,11 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
         >
           <Plus className="h-4 w-4" /> Add Passenger
         </button>
-        {validationError && <p className="text-red-600 text-xs font-semibold">{validationError}</p>}
+        {validationError && (
+          <p className="text-red-600 text-xs font-semibold" role="alert">
+            {validationError}
+          </p>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
           <div>
             <label className="block text-slate-500 font-bold mb-1">Total Purchase Price</label>
@@ -407,7 +471,7 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
 
       <div className="bg-white p-6 rounded-2xl border border-slate-200/60 space-y-4">
         <h3 className="text-xs font-bold text-slate-700 tracking-wider uppercase border-b border-slate-100 pb-2">
-          Flight & Routing Specifics
+          Ticketing Details
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
           <div>
@@ -422,27 +486,6 @@ const ReIssueInvoiceForm = ({ employeesList, clientsList }: ReIssueInvoiceFormPr
               <option>Turkish Airlines</option>
               <option>US-Bangla Airlines</option>
             </select>
-          </div>
-          <div>
-            <label className="block text-slate-500 font-bold mb-1">Route / Sector *</label>
-            <input
-              type="text"
-              {...register('route', { required: 'Route is required.' })}
-              list={iur.listId('route')}
-              // onChange={(e) => setRoute(e.target.value)}
-              className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-500 font-bold mb-1">PNR *</label>
-            <input
-              type="text"
-              {...register('pnr', { required: 'PNR is required.' })}
-              list={iur.listId('pnr')}
-              // value={pnr}
-              // onChange={(e) => setPnr(e.target.value)}
-              className="w-full border border-slate-200 rounded-lg p-2 bg-slate-50 text-slate-800 uppercase outline-none"
-            />
           </div>
         </div>
       </div>

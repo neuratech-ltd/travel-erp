@@ -1,5 +1,6 @@
-import { InvoiceType, PaymentMethod } from "@prisma/client";
+import { InvoiceType } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { calculateInvoiceRefundAccounting } from "../invoice/invoice.calculations.js";
 
 export interface GeneratedSalesReportRow {
   id: string;
@@ -66,9 +67,6 @@ const getTicketCount = (invoice: {
   return invoice.billing?.billingQty ?? 1;
 };
 
-const normalizeBankChannel = (value?: string | null) =>
-  (value ?? "").trim().toUpperCase();
-
 const getAllReports = async () => {
   try {
     const invoices = await prisma.invoice.findMany({
@@ -83,18 +81,21 @@ const getAllReports = async () => {
     });
 
     const rows: GeneratedSalesReportRow[] = invoices.map((invoice) => {
-      const refundedAmount = toMoney(
-        invoice.refunds.reduce((sum, refund) => sum + refund.amount, 0),
-      );
-      const clientPrice = toMoney(
-        Math.max(invoice.totalClientPrice - refundedAmount, 0),
-      );
+      const accounting = calculateInvoiceRefundAccounting({
+        totalClientPrice: invoice.totalClientPrice,
+        totalProfit: invoice.totalProfit,
+        payments: invoice.payments,
+        refunds: invoice.refunds,
+      });
+      const clientPrice = accounting.totalClientPrice;
 
-      const ticketReissue =
-        invoice.type === InvoiceType.REISSUE ? clientPrice : 0;
       const admaVoidCharge =
         invoice.type === InvoiceType.REISSUE
-          ? toMoney(invoice.totalExtraFee)
+          ? Math.min(toMoney(invoice.totalExtraFee), clientPrice)
+          : 0;
+      const ticketReissue =
+        invoice.type === InvoiceType.REISSUE
+          ? toMoney(clientPrice - admaVoidCharge)
           : 0;
       const visaAppFee = invoice.type === InvoiceType.VISA ? clientPrice : 0;
       const hotelBooking = invoice.type === InvoiceType.HOTEL ? clientPrice : 0;
@@ -105,51 +106,13 @@ const getAllReports = async () => {
           ? clientPrice
           : 0;
 
-      const totalSales = toMoney(
-        ticketReissue + admaVoidCharge + visaAppFee + hotelBooking + ticket,
-      );
-
-      const cash = toMoney(
-        invoice.payments
-          .filter((payment) => payment.method === PaymentMethod.CASH)
-          .reduce((sum, payment) => sum + payment.amount, 0),
-      );
-
-      const bankBrac = toMoney(
-        invoice.payments
-          .filter(
-            (payment) =>
-              payment.method === PaymentMethod.BANK &&
-              normalizeBankChannel(payment.bankChannel).includes("BRAC"),
-          )
-          .reduce((sum, payment) => sum + payment.amount, 0),
-      );
-
-      const bankPubali = toMoney(
-        invoice.payments
-          .filter(
-            (payment) =>
-              payment.method === PaymentMethod.BANK &&
-              normalizeBankChannel(payment.bankChannel).includes("PUBALI"),
-          )
-          .reduce((sum, payment) => sum + payment.amount, 0),
-      );
-
-      const bankDbbl = toMoney(
-        invoice.payments
-          .filter(
-            (payment) =>
-              payment.method === PaymentMethod.BANK &&
-              normalizeBankChannel(payment.bankChannel).includes("DBBL"),
-          )
-          .reduce((sum, payment) => sum + payment.amount, 0),
-      );
-
-      const totalReceived = toMoney(cash + bankBrac + bankPubali + bankDbbl);
-      const netReceived = toMoney(
-        Math.max(totalReceived - refundedAmount, 0),
-      );
-      const dueAmount = toMoney(totalSales - netReceived);
+      const totalSales = clientPrice;
+      const cash = accounting.cash;
+      const bankBrac = accounting.bankBrac;
+      const bankPubali = accounting.bankPubali;
+      const bankDbbl = accounting.bankDbbl;
+      const totalReceived = accounting.netReceived;
+      const dueAmount = accounting.dueAmount;
 
       const latestPayment = [...invoice.payments].sort(
         (a, b) =>

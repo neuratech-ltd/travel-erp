@@ -1,5 +1,6 @@
 import { InvoiceStatus, PaymentMethod } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { calculateInvoiceRefundAccounting } from "../invoice/invoice.calculations.js";
 
 export interface CreateRefundInput {
   amount: number;
@@ -12,11 +13,6 @@ export interface CreateRefundInput {
 }
 
 const roundMoney = (value: number) => Number(value.toFixed(2));
-
-const getInvoiceTotal = (invoice: {
-  totalClientPrice: number;
-  billing: { netTotal: number | null } | null;
-}) => invoice.totalClientPrice || invoice.billing?.netTotal || 0;
 
 const getInvoiceStatus = (total: number, received: number) => {
   if (total <= 0 || received <= 0) return InvoiceStatus.UNPAID;
@@ -54,7 +50,7 @@ export const createRefund = async (
   invoiceId: string,
   input: CreateRefundInput,
 ) => {
-  const amount = Number(input.amount);
+  const amount = roundMoney(Number(input.amount));
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error("Refund amount must be greater than zero");
   }
@@ -76,22 +72,17 @@ export const createRefund = async (
   });
   if (!invoice) throw new Error("Invoice not found");
 
-  const originalTotal = roundMoney(getInvoiceTotal(invoice));
-  const refundedTotal = roundMoney(
-    invoice.refunds.reduce((sum, refund) => sum + refund.amount, 0),
-  );
-  const receivedTotal = roundMoney(
-    invoice.payments.reduce((sum, payment) => sum + payment.amount, 0),
-  );
-  const adjustedTotal = roundMoney(Math.max(originalTotal - refundedTotal, 0));
+  const accounting = calculateInvoiceRefundAccounting({
+    totalClientPrice: invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0,
+    totalProfit: invoice.totalProfit,
+    payments: invoice.payments,
+    refunds: invoice.refunds,
+  });
 
-  if (amount > adjustedTotal) {
+  if (amount > accounting.totalClientPrice) {
     throw new Error("Refund cannot exceed the remaining invoice balance");
   }
-  const refundableReceivedTotal = roundMoney(
-    Math.max(receivedTotal - refundedTotal, 0),
-  );
-  if (amount > refundableReceivedTotal) {
+  if (amount > accounting.netReceived) {
     throw new Error("Refund cannot exceed the amount received for the invoice");
   }
 
@@ -124,16 +115,18 @@ export const createRefund = async (
       include: { invoice: true, payment: true },
     });
 
-    const newRefundedTotal = roundMoney(refundedTotal + amount);
-    const newAdjustedTotal = roundMoney(
-      Math.max(originalTotal - newRefundedTotal, 0),
-    );
+    const updatedAccounting = calculateInvoiceRefundAccounting({
+      totalClientPrice: invoice.totalClientPrice ?? invoice.billing?.netTotal ?? 0,
+      totalProfit: invoice.totalProfit,
+      payments: invoice.payments,
+      refunds: [...invoice.refunds, refund],
+    });
     await transaction.invoice.update({
       where: { id: invoiceId },
       data: {
         status: getInvoiceStatus(
-          newAdjustedTotal,
-          roundMoney(receivedTotal - newRefundedTotal),
+          updatedAccounting.totalClientPrice,
+          updatedAccounting.netReceived,
         ),
       },
     });
